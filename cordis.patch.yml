@@ -3,7 +3,6 @@
       name: '@local/dsh-odoo-backup'
       config:
         servers: []
-        localBackupDir: 'K:/Backup/odoo'
         keepDays: 30
         sshTimeoutMs: 30000
         transferTimeoutMs: 3600000

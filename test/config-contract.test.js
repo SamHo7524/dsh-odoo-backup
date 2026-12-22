@@ -13,6 +13,9 @@ function deps(overrides = {}) {
     runRestore: async () => ({ ok: true }),
     detectFormat: async () => 'dsh-odoo',
     stat: async () => ({ size: 1 }),
+    // v0.5.0：本文件测的是口令透传，与备份目录无关；夹具里的 'K:/b' 是不存在的假路径，
+    // 真实预检会拒绝它。目录预检由 backup-dir-precheck.test.js 单独覆盖。
+    validateDirectory: async (path) => ({ ok: true, path, exists: true, writable: true, created: false, reason: null }),
     // v0.1.11：口令统一走 Credentials；stub 从 overrides.credentialsValue 取
         credentials: overrides.credentials ?? {
       resolve: async () => (overrides.credentialsValue ?? cfg?.passphrase

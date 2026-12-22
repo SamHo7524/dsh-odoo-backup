@@ -79,6 +79,9 @@ function deps(overrides = {}) {
     stat: async () => ({ size: 1 }),
     detectFormat: async () => 'dsh-odoo',
     runRestore: async () => ({ ok: true }),
+    // v0.5.0：本文件测口令 fail-closed，与备份目录无关；夹具里的 'K:/b' 是不存在的假路径，
+    // 真实预检会拒绝它。目录预检由 backup-dir-precheck.test.js 单独覆盖。
+    validateDirectory: async (path) => ({ ok: true, path, exists: true, writable: true, created: false, reason: null }),
     // v0.1.11：口令统一走 Credentials；stub 默认未配置（未提供 credentialsValue 时 resolve 返回 undefined），
     // 需要有效口令的测试用 overrides 传入 credentialsValue。
     ...overrides,

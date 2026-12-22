@@ -1109,7 +1109,7 @@ window.__ModuleLoader__.load({
                 h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
                   h(Btn, { disabled: dirState.busy, onClick: () => setDirState((s) => ({ ...s, editing: !s.editing, input: s.path, err: '', ok: '' })) }, dirState.editing ? '取消' : '修改目录'),
                   dirState.editing && h('input', {
-                    value: dirState.input, 'aria-label': '备份目录', placeholder: '如 K:\\Backup\\odoo',
+                    value: dirState.input, 'aria-label': '备份目录', placeholder: '留空则用默认目录（用户主目录下的 DSH-Odoo-Backups）',
                     onChange: (e) => setDirState((s) => ({ ...s, input: e.target.value })), style: inputStyle,
                   }),
                   dirState.editing && h(Btn, { disabled: dirState.busy || !dirState.input.trim(), onClick: saveDir }, dirState.busy ? '…' : '验证并保存'),
@@ -1274,7 +1274,7 @@ window.__ModuleLoader__.load({
               restoreServers.map((s) => h('div', { key: s.name, style: { marginBottom: 8 } },
                 h('input', {
                   value: restorePath[s.name] ?? '',
-                  placeholder: '备份包完整路径（如 K:\\Backup\\odoo\\20261109\\odoo-backup-20261109-103541.tar.enc）',
+                  placeholder: '备份包完整路径（如 <备份目录>\\20261109\\odoo-backup-20261109-103541.tar.enc）',
                   'aria-label': `恢复包路径 ${s.name}`,
                   onChange: (e) => setRestorePath((m) => ({ ...m, [s.name]: e.target.value })),
                   style: inputStyle,

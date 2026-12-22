@@ -28,6 +28,9 @@ function deps(overrides = {}) {
     credentials: overrides.credentials ?? {
       resolve: async () => ({ value: 'test-pw', source: 'file' }),
     },
+    // v0.5.0：本文件测主机指纹闸门，与备份目录无关；夹具里的 'K:/b' 是不存在的假路径，
+    // 真实预检会拒绝它。目录预检由 backup-dir-precheck.test.js 单独覆盖。
+    validateDirectory: async (path) => ({ ok: true, path, exists: true, writable: true, created: false, reason: null }),
     ...overrides,
   };
 }

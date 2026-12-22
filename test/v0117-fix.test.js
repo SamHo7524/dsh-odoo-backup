@@ -23,7 +23,18 @@ import { serverIdOf } from '../lib/server-id.js';
 
 async function withDir(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'v0117-'));
-  try { return await fn(dir); } finally { await rm(dir, { recursive: true, force: true }); }
+  let bodyError;
+  try {
+    return await fn(dir);
+  } catch (err) {
+    bodyError = err;
+    throw err;
+  } finally {
+    // 清理失败不得顶替测试体的真实错误（finally 抛错会吞掉断言失败，掩盖真凶）。
+    // ENOTEMPTY 的成因：测试体提前失败时并发任务仍在写状态文件，rm 与写入竞态。
+    try { await rm(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    if (bodyError) throw bodyError;
+  }
 }
 
 const SERVER_A = { name: 'alpha', host: '10.0.0.1', port: 22, user: 'root', sshConfigAlias: 'a' };

@@ -56,6 +56,10 @@ function deps(overrides = {}) {
         return { value: cfg.passphrase, source: 'file' };
       },
     },
+    // v0.5.0：本文件测 service 委托与凭证活引用，与备份目录无关；夹具里的
+    // 'K:/Backup/odoo' 是不存在的假路径，真实预检会拒绝它。
+    // 目录预检由 backup-dir-precheck.test.js 单独覆盖。
+    validateDirectory: async (path) => ({ ok: true, path, exists: true, writable: true, created: false, reason: null }),
   };
   return { ...base, ...overrides };
 }

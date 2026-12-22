@@ -4,7 +4,7 @@ import { createTokenStore, NEUTRALIZE_BOUND_KEYS } from './lib/tokens.js';
 import { readState, patchState, serverStateDir, readStateCompat } from './lib/task-state.js';
 import { readLock, inspectLock, confirmStaleLock, releaseLock } from './lib/server-lock.js';
 import { serverIdOf } from './lib/server-id.js';
-import { resolveBackupDirectory, validateDirectory, DEFAULT_BACKUP_DIRECTORY } from './lib/backup-directory.js';
+import { resolveBackupDirectory, validateDirectory } from './lib/backup-directory.js';
 import { createService } from './lib/service.js';
 import { normalizeServerRole } from './lib/server-role.js';
 import { normalizeRestorePath } from './lib/restore-path.js';
@@ -107,9 +107,13 @@ export const Config = z.object({
     // 与 dsh-connect-workbuddy 的 asVolatile() 一致；读回时 volatile 值是
     // { get() } 活引用，必须 unwrap 后再读（见下方 unwrapVolatile）。
     .volatile(),
-  localBackupDir: z.string().default('K:/Backup/odoo').description('本机备份目录（兼容旧配置，v0.1.13 起以 backupDirectory 为准）'),
-  backupDirectory: z.string().default('K:/Backup/odoo')
-    .description('本机备份根目录（v0.1.13：分片/Manifest/任务状态/锁统一归属；只影响新建任务）')
+  // v0.5.0：默认值必须是空串。曾写死 'K:/Backup/odoo'，后果有两层：
+  //  1) 任何没有 K: 盘的机器首次备份直接 ENOENT；
+  //  2) 非空默认值让 `??` 链永远落不到 localBackupDir，用户配的目录被静默忽略。
+  // 未配置时由 resolveBackupDirectory() 回落到 homedir()/DSH-Odoo-Backups。
+  localBackupDir: z.string().default('').description('本机备份目录（兼容旧配置；留空则用 backupDirectory，再留空用默认目录）'),
+  backupDirectory: z.string().default('')
+    .description('本机备份根目录（v0.1.13：分片/Manifest/任务状态/锁统一归属；只影响新建任务；留空则用默认目录）')
     .volatile(),
   keepDays: z.number().default(30).description('本地备份保留天数'),
   passphrase: z
@@ -205,9 +209,13 @@ export function apply(ctx, config) {
  *  - 破坏性恢复仍需 confirmToken（绑定目标 + 5 分钟 + 一次性）
  *  - 真正的授权由 Agent 工具链与用户确认承担
  */
-/** v0.1.13：统一状态源根目录（transfer-state.json / server-lock.json 同处，§6.3 / §17.1）。 */
+/**
+ * v0.1.13：统一状态源根目录（transfer-state.json / server-lock.json 同处，§6.3 / §17.1）。
+ * v0.5.0：解析统一委托 lib/backup-directory.js（单一实现，含 volatile 解包与空串回落），
+ * 不再在此自带第二套 `??` 链——两套规则不一致正是本次事故的成因之一。
+ */
 function stateDirOf(config) {
-  return unwrapVolatile(config?.backupDirectory) ?? unwrapVolatile(config?.localBackupDir) ?? DEFAULT_BACKUP_DIRECTORY;
+  return resolveBackupDirectory(config);
 }
 
 /**
