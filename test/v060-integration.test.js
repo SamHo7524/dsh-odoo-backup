@@ -50,7 +50,14 @@ function deps(overrides = {}) {
     testConnection: async () => ({ ok: true }),
     stat: async () => ({ size: 100 }),
     detectFormat: async () => 'plain',
-    readPackageMeta: async () => ({ ok: true, manifest: { formatVersion: '2.2', discovery: { schemaVersion: '1.0', serverId: SID, complete: true } } }),
+    readPackageMeta: async () => ({
+      ok: true,
+      manifest: {
+        formatVersion: '2.2',
+        discovery: { schemaVersion: '1.0', serverId: SID, complete: true },
+        extras: [{ name: 'biz', path: '/opt/business/data', file: 'extras-biz.tar.gz', bytes: 10, sha256: 'ab'.repeat(32) }],
+      },
+    }),
     credentials: { resolve: async () => ({ value: 'pw', source: 'test' }) },
     ...overrides,
   };
@@ -100,12 +107,29 @@ test('V06-SVC-1 service.backup 仅在已有治理状态时把 discoveryState 传
   }
 });
 
-test('V06-SVC-2 service.restore 默认不恢复 extras；显式 extrasRestore 才在成功后调用', async () => {
+test('V06-SVC-2 service.restore 默认不恢复 extras；可信本地执行端 + 显式 extrasRestore 才在成功后调用', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-v060-svc-'));
   try {
     const extrasCalls = [];
     const restoreExtras = async (a) => { extrasCalls.push(a); return { ok: true, state: 'committed' }; };
-    const svc = createService({ config: { ...cfg(root), allowUnencryptedPackage: true }, deps: deps({ restoreExtras }) });
+    const binding = { machineId: 'm1', systemUuid: 'u1', hostKeyFingerprint: 'SHA256:x' };
+    const resolveExtrasRestoreContext = async ({ request }) => ({
+      ok: true,
+      executionScope: 'local',
+      targetRoot: request.requestedTargetRoot,
+      plan: {
+        targets: request.targets,
+        allowCrossServer: request.allowCrossServer,
+        mappingApproved: request.mappingApproved,
+        overwrite: request.overwrite,
+      },
+      sourceIdentity: { serverId: SID, binding },
+      targetIdentity: { serverId: SID, evidence: binding },
+    });
+    const svc = createService({
+      config: { ...cfg(root), allowUnencryptedPackage: true },
+      deps: deps({ restoreExtras, resolveExtrasRestoreContext }),
+    });
     const plain = await svc.restore('srv-restore', null, 'C:/pkg.tar', {});
     assert.equal(plain.ok, true);
     assert.equal(extrasCalls.length, 0);
@@ -119,6 +143,11 @@ test('V06-SVC-2 service.restore 默认不恢复 extras；显式 extrasRestore �
     assert.equal(extrasCalls[0].targetServerId, SID);
     assert.equal(extrasCalls[0].targetRoot, 'C:/stage');
     assert.deepEqual(extrasCalls[0].selected, ['biz']);
+    assert.equal(extrasCalls[0].sourceServerId, SID);
+    assert.equal(extrasCalls[0].targetServerId, SID);
+    assert.equal(extrasCalls[0].sourceIdentity.binding.machineId, 'm1');
+    assert.equal(extrasCalls[0].targetIdentity.evidence.machineId, 'm1');
+    assert.equal(extrasCalls[0].confirm, true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

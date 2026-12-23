@@ -716,10 +716,11 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
           neutralize: Boolean(body.neutralize),
           // 默认开启；显式传 false 才关闭（保留备份原密钥）。
           rotateSecret: body.rotateSecret !== false,
-          // v0.6.0：额外路径默认绝不恢复；仅显式 confirm:true 的对象才在核心恢复成功后执行。
+          // v0.6.1：额外路径默认绝不恢复。任何显式 extrasRestore 请求都交给 service
+          // 做 fail-closed 预检；缺少确认/不受支持时明确报错，不静默当作核心恢复。
           ...(body.extrasRestore && typeof body.extrasRestore === 'object' && body.extrasRestore.confirm === true
             ? { extrasRestore: body.extrasRestore }
-            : {}),
+            : body.extrasRestore ? { extrasRestore: body.extrasRestore } : {}),
         }),
       });
     }

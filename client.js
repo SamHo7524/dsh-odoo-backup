@@ -1492,18 +1492,18 @@ window.__ModuleLoader__.load({
                 domainState.ok && h(Status, { text: domainState.ok }),
               ),
               h('div', { style: { padding: 12, marginBottom: 12, border: `1px solid ${T.border}`, borderRadius: 6, background: T.bg2 } },
-                h('label', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' } },
+                h('label', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'not-allowed', opacity: 0.72 } },
                   h('input', {
-                    type: 'checkbox', checked: restoreExtras,
+                    type: 'checkbox', checked: restoreExtras, disabled: true,
                     'aria-label': '恢复包内额外路径（extraPaths）',
                     onChange: (e) => setRestoreExtras(e.target.checked),
                     style: { marginTop: 2 },
                   }),
                   h('div', null,
-                    h('div', { style: { fontSize: 13, fontWeight: 600 } }, '恢复包内额外路径（extraPaths，默认不恢复）'),
+                    h('div', { style: { fontSize: 13, fontWeight: 600 } }, '恢复包内额外路径（extraPaths，默认不恢复）— v0.6.1 暂不可用'),
                     h('p', { style: { fontSize: 12, color: T.text2, margin: '4px 0 0' } },
-                      '勾选后仅在核心数据库恢复成功后，按 MANIFEST 记录的额外路径写入备份时的原绝对路径或目标根目录映射；'
-                      + '不写范围外路径，默认拒绝覆盖目标已有目录。同机演练可留空目标根目录，跨机恢复请填写目标根目录或显式映射。'
+                      'v0.6.1 暂不提供远端 extraPaths 恢复：备份包里的额外路径不会写入目标服务器，界面也已禁用该选项。'
+                      + '核心数据库与 filestore 的恢复不受影响。后续版本只会在目标主机真实身份、映射与本地暂存范围都经执行端验证后才开放。'
                     ),
                   ),
                 ),
@@ -1567,7 +1567,7 @@ window.__ModuleLoader__.load({
                             : '（未能预检，若大版本不同会在 load 阶段失败并给出诊断）')
                         : '';
                       const preExtrasText = Array.isArray(pre.extrasInPackage) && pre.extrasInPackage.length > 0
-                        ? ` 包内额外路径：${pre.extrasInPackage.length} 项（默认不恢复；需显式勾选）`
+                        ? ` 包内额外路径：${pre.extrasInPackage.length} 项（仅供信息参考；v0.6.1 不自动恢复，不会写入目标）`
                         : '';
                       if (!pre.targetDbName) {
                         setOne(s.name, `${sourceText}；${targetText}${versionText}${preExtrasText}`);

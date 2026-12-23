@@ -6,6 +6,17 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.6.1] — 2026-12-24
+
+**Security patch (fail-closed): automatic remote restore of extra paths, announced in 0.6.0, is withdrawn. Backup of extra paths and core database/filestore/addons/config restore are unchanged.**
+
+### Security
+
+- **Remote extras restore disabled:** a standard installation has no target-host execution endpoint whose real host identity, approved target mapping and local staging scope can be trusted. Requests carrying `extrasRestore` are rejected with `E_EXTRAS_REMOTE_UNSUPPORTED` before core restore or target writes. The old request fields remain accepted only so they can be explicitly refused, never treated as authorization. Extra paths found by restore precheck are informational only and must be recovered manually as described in the README.
+- **Restore UI:** the extra-path restore control is disabled and labelled unavailable in 0.6.1; precheck text no longer invites users to enable it. The recovery page continues to restore the core database package normally when `extrasRestore` is omitted.
+- **Defense in depth in the local executor:** server identity must be verified from strong evidence; cross-UUID restores require explicit per-entry target mapping; the confirmed MANIFEST is bound to the archive actually opened; archive entries, links, types and sizes are validated before writing; staging is restricted to owned paths; interruption recovery uses strict journal schemas and idempotent state transitions. These controls protect the local transaction engine and do not make remote extras restore available.
+- **Documentation corrected:** README and README.zh-CN.md no longer describe the 0.6.0 opt-in remote restore as usable. Earlier 0.6.0 changelog entries remain as history and are superseded by this release.
+
 ## [0.6.0] — 2026-12-24
 
 **Theme: discovery is evidence, not permission — scan and preview are read-only; only an explicit human-confirmed apply writes official `extraPaths` or restores extras.**

@@ -7,8 +7,8 @@ A [DeepSeek Harness](https://github.com/) (DSH) plugin for **Odoo 19 / Odoo 20 r
 It backs up the database, filestore, addons, runtime dependencies and configuration over SSH, and restores through a temp-database verification, downtime switch and rollback-on-failure state machine. Host-key trust is **fail-closed** — an unpinned or changed host key is refused.
 
 - Bundle package name: `@local/dsh-odoo-backup`
-- Current version: `0.6.0`
-- Install source: `github:SamHo7524/dsh-odoo-backup#v0.6.0`
+- Current version: `0.6.1`
+- Install source: `github:SamHo7524/dsh-odoo-backup#v0.6.1`
 - License: private / internal use (`private: true` in `package.json`)
 
 > **Supported: Odoo 19 and Odoo 20** — both verified on real machines. Backup and restore must happen **within the same major version** (19 → 19, 20 → 20). **Cross-major-version restore (e.g. 19 ↔ 20) is NOT supported**: the precheck version gate refuses it with both versions named. Moving across major versions is a separate upgrade project (migrate first, then start a new backup baseline).
@@ -20,13 +20,13 @@ It backs up the database, filestore, addons, runtime dependencies and configurat
 In DSH, install the bundle directly from this repository:
 
 ```
-github:SamHo7524/dsh-odoo-backup#v0.6.0
+github:SamHo7524/dsh-odoo-backup#v0.6.1
 ```
 
-Or install the release tarball from the [Releases page](https://github.com/SamHo7524/dsh-odoo-backup/releases/tag/v0.6.0):
+Or install the release tarball from the [Releases page](https://github.com/SamHo7524/dsh-odoo-backup/releases/tag/v0.6.1):
 
 ```
-dsh-odoo-backup-0.6.0.tgz
+dsh-odoo-backup-0.6.1.tgz
 ```
 
 > Upgrading from `0.1.x`: the plugin was renamed from `dsh-odoo19-backup` to `dsh-odoo-backup` and this repository followed. Uninstall the old bundle (`@local/dsh-odoo19-backup`) first, then install the new one. The runtime entry id (`odoo-backup`) is unchanged, so your servers, passphrase and settings are preserved.
@@ -114,7 +114,7 @@ Excluding `cache` and lock files brings `~/.hermes` down to ≈ 4.77 GiB — wit
 
 **Discovery governance (v0.6.0, opt-in and read-only by default).** A server can be scanned for candidate data sources (Docker mounts, addons, configuration references, software roots and explicitly unsupported/risky paths) without changing the official `extraPaths`. A generic relevance scope (evidence-based links through addon URLs, service units/working directories/environment files, Odoo/PostgreSQL containers and OpenResty server names) marks unrelated services and unrelated configuration as `excluded` with the reason; it is never keyed on a server hostname or business directory name. PostgreSQL physical data directories and SQLite database files are never copied as plain extra paths: the logical dump covers the database, and an active SQLite database is kept pending for the SQLite Online Backup API (`sqlite_online_backup_required`, never an uncheckpointed file copy). Rebuildable install/runtime trees stay `rebuildable` evidence rather than whole-tree backups. Candidates are merged with the coverage analysis into states such as covered, uncovered, partial, duplicate, missing, permission-denied, unknown or risky, with a source and evidence summary. Results are stored under the local backup state directory only; scanning alone never writes production configuration. A human-confirmed `governance` action can add/edit/exclude/remove an entry. `applyDiscoveryAutoFill` is a **preview by default**; only an explicit `confirm: true` **and** `applyToServer: true` writes the server's official `extraPaths`, then re-reads config to verify persistence. Required or ambiguous paths that cannot be proven covered stay blocked instead of being silently enabled.
 
-**Extra paths are not restored automatically unless explicitly requested (v0.6.0).** The restore precheck lists what the package contains, and the Restore tab has an unchecked-by-default **Restore extra paths from package** option (with an optional alternate target root). When enabled and confirmed, extras are restored transactionally alongside the database into per-entry staging paths; a pre-existing non-empty target is refused, never overwritten. Without that option the pipeline handles only database / filestore / addons / conf, and restoring extras remains a **manual step** (a knowledge base is a living document and blind overwrites risk data loss):
+**Automatic remote restore of extra paths is disabled in v0.6.1 (fail-closed).** This supersedes the v0.6.0 opt-in behavior. Restore precheck only reports the extra paths contained in a package, for information; the public restore flow handles database / filestore / addons / conf only. In a standard installation, any request to restore extras (including the old `extrasRestore`/target-root fields) is refused, and the UI does not present automatic extras restore as an available action. Backing up configured extra paths is unchanged. Restoring an extra-path archive remains a **manual step**: extract to a scratch directory, verify integrity and digests, then review and merge yourself (a knowledge base is a living document and blind overwrites risk data loss):
 
 ```bash
 # 1) Obtain the outer tar from the encrypted archive

@@ -9,6 +9,13 @@ import {
 } from '../lib/extras-restore.js';
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
+const SID = '11111111-1111-4111-8111-111111111111';
+const EVIDENCE = { machineId: 'machine-a', systemUuid: 'uuid-a', hostKeyFingerprint: 'SHA256:fixture-a', hostname: 'host-a' };
+const verifiedIdentity = {
+  sourceServerId: SID, targetServerId: SID,
+  sourceIdentity: { serverId: SID, binding: EVIDENCE },
+  targetIdentity: { serverId: SID, evidence: EVIDENCE },
+};
 
 function manifestEntry(over = {}) {
   return {
@@ -86,7 +93,7 @@ test('V06-EXT-3 confirm/身份/文件校验预检失败不写目标', async () =
     assert.equal(cross.code, 'E_CROSS_SERVER_RESTORE');
 
     const bad = await restoreExtrasTransaction({
-      confirm: true, manifest, tarPath: 'fake.tar', sourceServerId: 's', targetServerId: 's', targetRoot: root,
+      confirm: true, manifest, tarPath: 'fake.tar', targetRoot: root, ...verifiedIdentity,
       deps: {
         preparePackage: async () => prep,
         extractExtra: async (tar, entry, stage) => { const c = join(stage, 'content'); await mkdir(c, { recursive: true }); await writeFile(join(c, 'a.txt'), 'tampered'); return { ok: true, contentDir: c }; },
@@ -106,7 +113,7 @@ test('V06-EXT-4 事务提交：校验文件 SHA-256、写目标、写事务日�
     const manifest = { extras: [manifestEntry()] };
     const prep = { ok: true, manifest, tarPath: 'fake.tar', tempDir: null };
     const res = await restoreExtrasTransaction({
-      confirm: true, manifest, tarPath: 'fake.tar', sourceServerId: 's', targetServerId: 's', targetRoot: root,
+      confirm: true, manifest, tarPath: 'fake.tar', targetRoot: root, ...verifiedIdentity,
       journalDir: journal,
       deps: {
         preparePackage: async () => prep,
@@ -135,7 +142,7 @@ test('V06-EXT-5 目标已存在默认拒绝不覆盖；overwrite 后第二个目
       return { ok: true, contentDir: c };
     };
     const deny = await restoreExtrasTransaction({
-      confirm: true, manifest, tarPath: 'fake.tar', sourceServerId: 's', targetServerId: 's', targetRoot: root,
+      confirm: true, manifest, tarPath: 'fake.tar', targetRoot: root, ...verifiedIdentity,
       deps: { preparePackage: async () => prep, extractExtra: extract },
     });
     assert.equal(deny.ok, false);
@@ -149,7 +156,7 @@ test('V06-EXT-5 目标已存在默认拒绝不覆盖；overwrite 后第二个目
       manifestEntry({ name: 'second', path: '/blocker/sub', file: 'second-1.tar.gz', files: [{ path: 'b.txt', bytes: 5, sha256: sha('world') }] }),
     ] };
     const res = await restoreExtrasTransaction({
-      confirm: true, manifest: two, tarPath: 'fake.tar', sourceServerId: 's', targetServerId: 's', targetRoot: root,
+      confirm: true, manifest: two, tarPath: 'fake.tar', targetRoot: root, ...verifiedIdentity,
       overwrite: true,
       deps: {
         preparePackage: async () => ({ ok: true, manifest: two, tarPath: 'fake.tar', tempDir: null }),
