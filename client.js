@@ -207,7 +207,7 @@ window.__ModuleLoader__.load({
          * 安全：不自动信任扫描值；回传值必须由用户从独立可信渠道粘贴；
          * 只有「扫描值 == 回传值 且 公钥类型一致」才启用确认按钮。
          */
-        function TrustHostPanel({ server, state, patch, onScan, onLoadPubkey, onConfirm, onClose }) {
+    function TrustHostPanel({ server, state, patch, onScan, onLoadPubkey, onConfirm, onClose }) {
           const td = {
             padding: 12, marginTop: 8, border: `1px solid ${T.borderStrong}`,
             borderRadius: 6, background: T.bg1, fontSize: 13,
@@ -269,7 +269,226 @@ window.__ModuleLoader__.load({
                         '或在 DSH 桌面端使用「选择私钥文件」。',
                     });
                     return;
-                  }
+    }
+
+    // v0.6.0：额外路径发现与覆盖治理（只读扫描结果 → 人工确认 → 才写正式 extraPaths）。
+    // 扫描结果绝不经由 UI 自动写入配置：预览与正式应用分离，治理动作只改状态/审计。
+    function DiscoveryPanel({ server, onClose }) {
+      const COVERAGE_LABELS = {
+        covered_full: '已完整覆盖', covered_partial: '部分覆盖', uncovered: '未覆盖',
+        missing: '路径不存在', permission_denied: '权限不足', unknown: '无法判断',
+        risky: '安全风险', duplicate: '重复覆盖',
+      };
+      const [s, setS] = useState({
+        loaded: false, busy: false, data: null, err: '', ok: '',
+        coverage: 'all', service: '', risk: '', q: '',
+        openPath: '', editPath: '', editName: '',
+        addName: '', addPath: '', addType: 'directory',
+        preview: null, confirmingApply: false,
+      });
+      const patch = (delta) => setS((v) => ({ ...v, ...delta }));
+      const api = useCallback(async (route, body) => {
+        const res = await fetch(`/odoo-backup${route}`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ server: server.name, ...body }),
+        });
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+        if (!res.ok || data?.ok === false) throw new Error(data?.error ?? data?.reason ?? `HTTP ${res.status}`);
+        return data;
+      }, [server.name]);
+      const load = useCallback(async (quiet = false) => {
+        if (!quiet) patch({ busy: true, err: '', ok: '' });
+        try {
+          const data = await api('/discovery/list', {});
+          patch({ busy: false, loaded: true, data, err: '' });
+        } catch (e) {
+          patch({ busy: false, loaded: true, err: `读取发现治理状态失败：${e?.message ?? String(e)}` });
+        }
+      }, [api]);
+      useEffect(() => { load(); }, [load]);
+      const run = useCallback(async (label, fn) => {
+        patch({ busy: true, err: '', ok: '' });
+        try {
+          const msg = await fn();
+          patch({ busy: false, ok: typeof msg === 'string' ? msg : `${label}完成` });
+        } catch (e) {
+          patch({ busy: false, err: `${label}失败：${e?.message ?? String(e)}` });
+        }
+      }, []);
+      const scan = () => run('扫描', async () => {
+        const data = await api('/discovery/scan', {});
+        await load(true);
+        const p = data?.preflightReport || data?.preflight;
+        return `扫描完成：候选 ${data?.summary?.candidateCount ?? data?.state?.candidates?.length ?? 0} 项；` +
+          (data?.summary?.complete === false ? '扫描不完整，未证明覆盖的项保持「无法判断」' : '扫描完整') +
+          (p ? `。${typeof p === 'string' ? p : '可通过覆盖预检查看详情'}` : '');
+      });
+      const governance = (action, payload, okText) => run(okText || `治理动作 ${action}`, async () => {
+        await api('/discovery/governance', { action, payload, confirm: true, actor: 'human' });
+        await load(true);
+        return `${okText || action} 已应用（已重读治理状态确认）`;
+      });
+      const preview = () => run('生成自动填充预览', async () => {
+        const plan = await api('/discovery/apply', { confirm: false, applyToServer: true });
+        patch({ preview: plan, confirmingApply: false });
+        return `预览：将加入 ${plan?.plan?.added?.length ?? 0} 项、移除 ${plan?.plan?.removed?.length ?? 0} 项（尚未写入正式配置）`;
+      });
+      const applyPlan = () => run('应用自动填充', async () => {
+        const res = await api('/discovery/apply', { confirm: true, applyToServer: true, actor: 'human' });
+        patch({ preview: null, confirmingApply: false });
+        await load(true);
+        return res?.serverUpdated ? '已写入正式 extraPaths 并回读校验成功' : '治理计划已保存（未写正式配置）';
+      });
+      const st = s.data?.state ?? null;
+      const summary = s.data?.summary ?? null;
+      const candidates = Array.isArray(st?.candidates) ? st.candidates : [];
+      const services = Array.from(new Set(candidates.map((c) => c.service).filter(Boolean))).sort();
+      const filtered = candidates.filter((c) => {
+        if (s.coverage !== 'all' && c.coverage !== s.coverage) return false;
+        if (s.service && (c.service ?? '') !== s.service) return false;
+        if (s.risk === 'high' && c.risk !== 'high' && c.risk !== 'medium') return false;
+        if (s.risk === 'any' && !c.risk) return false;
+        if (s.q) {
+          const q = s.q.toLowerCase();
+          if (!`${c.name ?? ''} ${c.path ?? ''} ${c.service ?? ''} ${c.dataType ?? ''}`.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      });
+      const selectStyle = { ...inputStyle, width: 150, marginBottom: 0, padding: '4px 6px' };
+      return h('div', {
+        'data-testid': 'discovery-panel',
+        style: { marginTop: 10, padding: 12, border: `1px solid ${T.borderStrong}`, borderRadius: 6, background: T.bg1 },
+      },
+        h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
+          h('div', { style: { fontSize: 13, fontWeight: 600, flex: 1 } }, `额外路径发现与覆盖治理 · ${server.name}`),
+          h(Btn, { disabled: s.busy, onClick: scan }, s.busy ? '…' : (st ? '重新扫描' : '开始扫描（只读）')),
+          h(Btn, { onClick: () => load() }, '刷新'),
+          h(Btn, { onClick: onClose }, '收起'),
+        ),
+        h('p', { style: { fontSize: 12, color: T.text2, margin: '0 0 8px' } },
+          '只读扫描 Odoo 自建模块引用、Docker 挂载/卷、Hermes/知识库等外部路径；候选按证据分类。'
+          + '扫描结果只写入本机治理状态，绝不直接修改正式 extraPaths；需预览并二次确认后才写入，写入后回读校验。'
+        ),
+        !s.loaded && s.busy && h('div', { style: { fontSize: 12, color: T.text2 } }, '读取中…'),
+        s.err && h(Status, { text: s.err, tone: 'error' }),
+        s.ok && h(Status, { text: s.ok }),
+        st && h('div', { style: { fontSize: 12, color: T.text2, lineHeight: 1.8, padding: 8, border: `1px solid ${T.border}`, borderRadius: 4, background: T.bg2, marginBottom: 8 } },
+          h('div', null,
+            `上次扫描：${st.scannedAt || st.lastAttempt?.at || '尚未扫描'} ｜ 状态：${st.status || 'never'} ｜ 完整：${st.complete ? '是' : '否'} ｜ 候选 ${summary?.candidateCount ?? candidates.length} 项` +
+            ` ｜ 人工 ${summary?.manualCount ?? 0} / 自动 ${summary?.autoCount ?? 0} / 排除 ${summary?.excludedCount ?? 0}`),
+          summary?.coverage && h('div', null,
+            Object.entries(summary.coverage).map(([k, v]) => `${COVERAGE_LABELS[k] ?? k} ${v}`).join(' ｜ ')),
+          h('div', null,
+            `可写自动填充 ${summary?.autoFillableCount ?? '—'} 项 ｜ 预检：${s.data?.preflight?.ok === false ? '存在阻断项' : (s.data?.preflight?.blocked ? '阻断' : '未见阻断')}` +
+            (st.lastCompleteScan ? ` ｜ 上次完整扫描：${st.lastCompleteScan.scannedAt ?? st.lastCompleteScan.at ?? '—'}` : '')),
+          s.data?.preflightReport && h('div', { style: { whiteSpace: 'pre-wrap', color: s.data?.preflight?.ok === false ? T.error : T.text2 } }, s.data.preflightReport),
+          st.lastAttempt?.ok === false && h('div', { style: { color: T.warn } },
+            `最近一次扫描失败/不完整：${st.lastAttempt.reason ?? st.lastAttempt.error ?? '未知原因'}（${st.lastAttempt.at ?? ''}）`),
+        ),
+        st?.policy && h('div', { style: { fontSize: 12, color: T.text2, marginBottom: 8 } },
+          `策略：自动填充 ${st.policy.autoFill === true ? '开' : '关'} ｜ 需人工确认：${st.policy.requireConfirm !== false ? '是' : '否'} ｜ 自动填充可选路径：${st.policy.autoFillOptional === true ? '是' : '否'} ｜ 允许高风险：${st.policy.allowHighRisk === true ? '是' : '否'} ｜ 对账周期：${st.policy.intervalHours ?? '—'} 小时（只报告）`),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 } },
+          h('select', { 'aria-label': '按覆盖状态筛选', value: s.coverage, onChange: (e) => patch({ coverage: e.target.value }), style: selectStyle },
+            h('option', { value: 'all' }, '覆盖状态：全部'),
+            Object.entries(COVERAGE_LABELS).map(([k, label]) => h('option', { key: k, value: k }, label))),
+          h('select', { 'aria-label': '按服务筛选', value: s.service, onChange: (e) => patch({ service: e.target.value }), style: selectStyle },
+            h('option', { value: '' }, '所属服务：全部'),
+            services.map((sv) => h('option', { key: sv, value: sv }, sv))),
+          h('select', { 'aria-label': '按风险筛选', value: s.risk, onChange: (e) => patch({ risk: e.target.value }), style: selectStyle },
+            h('option', { value: '' }, '风险：全部'),
+            h('option', { value: 'any' }, '有风险标记'),
+            h('option', { value: 'high' }, '高风险/中风险')),
+          h('input', { value: s.q, placeholder: '搜索名称/路径/服务', 'aria-label': '搜索候选', onChange: (e) => patch({ q: e.target.value }), style: { ...inputStyle, width: 200, marginBottom: 0 } }),
+          h('span', { style: { fontSize: 12, color: T.text2 } }, `显示 ${filtered.length} / ${candidates.length}`),
+        ),
+        h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8, padding: 8, border: `1px solid ${T.border}`, borderRadius: 4 } },
+          h('span', { style: { fontSize: 12, fontWeight: 600 } }, '人工加入额外路径'),
+          h('input', { value: s.addName, placeholder: '名称（[A-Za-z0-9_-]）', 'aria-label': '人工加入名称', onChange: (e) => patch({ addName: e.target.value }), style: { ...inputStyle, width: 130, marginBottom: 0 } }),
+          h('input', { value: s.addPath, placeholder: '绝对路径 /opt/...', 'aria-label': '人工加入路径', onChange: (e) => patch({ addPath: e.target.value }), style: { ...inputStyle, width: 280, marginBottom: 0 } }),
+          h('select', { value: s.addType, 'aria-label': '人工加入数据类型', onChange: (e) => patch({ addType: e.target.value }), style: selectStyle },
+            ['directory', 'file', 'database', 'unknown'].map((t) => h('option', { key: t, value: t }, t))),
+          h(Btn, {
+            disabled: s.busy || !s.addName.trim() || !s.addPath.trim(),
+            onClick: () => governance('add', { name: s.addName.trim(), path: s.addPath.trim(), dataType: s.addType }, '已人工加入候选').then(() => patch({ addName: '', addPath: '' })),
+          }, '加入候选'),
+        ),
+        h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 } },
+          h(Btn, { disabled: s.busy, onClick: preview }, '预览自动填充'),
+          s.preview && !s.confirmingApply && h(Btn, {
+            disabled: s.busy,
+            onClick: () => patch({ confirmingApply: true }),
+          }, '确认写入正式 extraPaths…'),
+        ),
+        s.preview && h('div', { style: { padding: 8, marginBottom: 8, border: `1px solid ${T.warn}`, borderRadius: 4, background: T.bg2, fontSize: 12 } },
+          h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '自动填充计划（预览，尚未写入配置）'),
+          h('div', null, `新增 ${s.preview?.plan?.added?.length ?? 0} 项 ｜ 移除 ${s.preview?.plan?.removed?.length ?? 0} 项 ｜ 保留 ${s.preview?.plan?.unchanged?.length ?? 0} 项 ｜ 待人工确认 ${s.preview?.plan?.pending?.length ?? 0} 项 ｜ 已覆盖 ${s.preview?.plan?.covered?.length ?? 0} 项`),
+          (s.preview?.plan?.added ?? []).map((x, i) => h('div', { key: `a-${i}`, style: { color: T.success } }, `+ ${x.name}  ${x.path}`)),
+          (s.preview?.plan?.removed ?? []).map((x, i) => h('div', { key: `r-${i}`, style: { color: T.error } }, `- ${x.name ?? ''}  ${x.path}`)),
+          (s.preview?.plan?.pending ?? []).slice(0, 20).map((x, i) => h('div', { key: `p-${i}`, style: { color: T.text2 } }, `· ${x.path}：${x.reason}`)),
+          s.confirmingApply && h('div', { style: { marginTop: 6 } },
+            h('div', { style: { color: T.warn, marginBottom: 4 } }, '确认后将修改该服务器正式 extraPaths（已有旧人工项保留；移除项需你明确确认）。'),
+            h('div', { style: { display: 'flex', gap: 8 } },
+              h(Btn, { tone: 'danger', disabled: s.busy, onClick: applyPlan }, '确认应用并写入配置'),
+              h(Btn, { onClick: () => patch({ confirmingApply: false }) }, '取消'))),
+        ),
+        st?.complete === false && h('div', { style: { fontSize: 12, color: T.warn, marginBottom: 6 } },
+          '本次扫描未完整完成：任何「无法判断」都不能当作已覆盖，也不会被自动填充。'),
+        candidates.length === 0 && h('div', { style: { fontSize: 12, color: T.text2 } }, '暂无候选；点击「开始扫描」只读扫描依赖路径。'),
+        filtered.map((c) => {
+          const open = s.openPath === c.path;
+          const editing = s.editPath === c.path;
+          const excluded = c.excluded || c.tombstone;
+          return h('div', {
+            key: c.path,
+            style: { padding: 8, marginBottom: 6, border: `1px solid ${c.risk === 'high' ? T.error : (c.risk === 'medium' ? T.warn : T.border)}`, borderRadius: 4, background: T.bg2 },
+          },
+            h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
+              h('div', { style: { fontSize: 12, fontWeight: 600, flex: 1, minWidth: 220, wordBreak: 'break-all' } },
+                `${c.name || '(未命名)'}  ·  ${c.path}`),
+              h('span', { style: { fontSize: 11, color: c.coverage === 'uncovered' ? T.warn : T.text2 } },
+                COVERAGE_LABELS[c.coverage] ?? c.coverage ?? 'unknown'),
+              c.risk && c.risk !== 'none' && h('span', { style: { fontSize: 11, color: T.error } }, `风险:${c.risk}`),
+              excluded && h('span', { style: { fontSize: 11, color: T.warn } }, '已排除'),
+            ),
+            h('div', { style: { fontSize: 11, color: T.text2, marginTop: 3, lineHeight: 1.6 } },
+              `服务：${c.service || '—'} ｜ 类型：${c.dataType || '—'} ｜ 来源：${c.discoverySource || c.source || '—'} ｜ 必要性：${c.necessity || '—'} ｜ 存在：${c.exists === true ? '是' : (c.exists === false ? '否' : '无法判断')} ｜ 可读：${c.readable === true ? '是' : (c.readable === false ? '否' : '无法判断')}` +
+              (c.sizeBytes != null ? ` ｜ 大小：${fmtBytes(c.sizeBytes)}` : '') +
+              (c.isSymlink ? ` ｜ 符号链接${c.symlinkTarget ? ` → ${c.symlinkTarget}` : ''}` : '') +
+              (c.duplicateOf ? ` ｜ 重复于 ${c.duplicateOf}` : '')),
+            c.riskReasons?.length > 0 && h('div', { style: { fontSize: 11, color: T.error } }, `风险原因：${c.riskReasons.join('；')}`),
+            c.exclusionReason && h('div', { style: { fontSize: 11, color: T.text2 } }, `排除原因：${c.exclusionReason}`),
+            h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 } },
+              h(Btn, { onClick: () => patch({ openPath: open ? '' : c.path }) }, open ? '收起详情' : '详情/依据'),
+              h(Btn, { onClick: () => patch({ editPath: editing ? '' : c.path, editName: c.name ?? '' }) }, editing ? '取消编辑' : '编辑名称'),
+              !excluded && h(Btn, { disabled: s.busy, onClick: () => governance('exclude', { path: c.path }, '已排除候选') }, '排除'),
+              excluded && h(Btn, { disabled: s.busy, onClick: () => governance('unexclude', { path: c.path }, '已取消排除') }, '取消排除'),
+              h(Btn, {
+                tone: 'danger', disabled: s.busy,
+                onClick: () => governance((c.origin === 'manual' || c.origin === 'manual_legacy') ? 'delete' : 'remove', { path: c.path }, '已从候选移除（下次自动填充会移除对应 extraPaths，需预览确认）'),
+              }, '移除'),
+            ),
+            editing && h('div', { style: { display: 'flex', gap: 6, marginTop: 6 } },
+              h('input', { value: s.editName, 'aria-label': `编辑名称 ${c.path}`, onChange: (e) => patch({ editName: e.target.value }), style: { ...inputStyle, width: 180, marginBottom: 0 } }),
+              h(Btn, {
+                disabled: s.busy || !s.editName.trim(),
+                onClick: () => governance('edit', { path: c.path, name: s.editName.trim() }, '已编辑候选名称').then(() => patch({ editPath: '' })),
+              }, '保存名称')),
+            open && h('div', { style: { marginTop: 6, paddingTop: 6, borderTop: `1px solid ${T.border}`, fontSize: 11, color: T.text2, wordBreak: 'break-all', lineHeight: 1.7 } },
+              h('div', null, `覆盖证据：${(c.coverageEvidence ?? []).map((e) => `${e.type}${e.source ? `@${e.source}` : ''}`).join('；') || '无（无法证明已覆盖）'}`),
+              h('div', null, `发现证据：${(c.evidence ?? []).map((e) => `${e.type ?? '?'}${e.source ? `@${e.source}` : ''}${e.summary ? `: ${e.summary}` : ''}`).join('；') || '无'}`),
+              h('div', null, `推荐操作：${c.recommendedAction || (c.coverage === 'uncovered' ? '确认后加入 extraPaths' : '无需操作/人工复核')}`),
+              h('div', null, `扫描批次：${c.scanId || '—'} ｜ 发现/验证时间：${c.lastSeenAt || c.discoveredAt || c.verifiedAt || '—'}`),
+              h('div', null, `可访问：${c.accessible === true ? '是' : (c.accessible === false ? '否' : '无法判断')} ｜ 锁定字段：${(c.lockedFields ?? []).join(', ') || '无'} ｜ 治理来源：${c.origin || '—'}`),
+            ),
+          );
+        }),
+        Array.isArray(s.data?.audit) && s.data.audit.length > 0 && h('details', { style: { marginTop: 8, fontSize: 12 } },
+          h('summary', null, `治理审计记录（最近 ${s.data.audit.length} 条）`),
+          s.data.audit.slice(-30).reverse().map((a, i) => h('div', { key: `a-${i}`, style: { fontSize: 11, color: T.text2, marginTop: 2 } },
+            `${a.at ?? ''} ｜ ${a.action ?? ''} ｜ ${a.actor ?? ''} ｜ ${a.path ?? (Array.isArray(a.paths) ? a.paths.join(', ') : '')}`)),
+        ),
+      );
+    }
                   patch({ keyPath: realPath, pubkey: '', installCmd: '', pubkeyErr: '', manualKeyPath: false });
                 },
               }),
@@ -409,10 +628,15 @@ window.__ModuleLoader__.load({
           // { scan, answerFp, answerType, pubkey, pubkeyErr, expected:{host,port,user}, phase }
           const [trust, setTrust] = useState({});
           const [restorePath, setRestorePath] = useState({}); // 恢复包路径：同样不用 window.prompt（Electron 不实现）。
+          // v0.6.0：发现治理面板按服务器名独立展开。
+          const [discOpen, setDiscOpen] = useState({});
           // v0.1.14：恢复目标域名（留空=自动用服务器名）；只存 Host 配置，不落浏览器存储。
           const [domainState, setDomainState] = useState({ loaded: false, value: '', input: '', busy: false, err: '', ok: '' });
           // v0.1.14：恢复后重签目标库签名密钥。默认开启；取消勾选则保留备份中的原密钥。
           const [rotateSecret, setRotateSecret] = useState(true);
+          // v0.6.0：额外路径恢复默认关闭；显式勾选且核心恢复成功后才按 MANIFEST 写回。
+          const [restoreExtras, setRestoreExtras] = useState(false);
+          const [extrasTargetRoot, setExtrasTargetRoot] = useState('');
           const loadRestoreDomain = useCallback(async () => {
             try {
               const r = await fetch('/odoo-backup/restore-domain');
@@ -1060,6 +1284,9 @@ window.__ModuleLoader__.load({
                       }),
                     }, '信任主机'),
                     h(Btn, {
+                      onClick: () => setDiscOpen((m) => ({ ...m, [s.name]: !m[s.name] })),
+                    }, discOpen[s.name] ? '收起额外路径发现' : '额外路径发现与治理'),
+                    h(Btn, {
                       onClick: () => {
                         setEditingName(s.name);
                         setDraft({
@@ -1094,6 +1321,10 @@ window.__ModuleLoader__.load({
                   onLoadPubkey: () => doLoadPubkey(s),
                   onConfirm: () => doConfirmTrust(s),
                   onClose: () => patchTrust(s.name, { open: false }),
+                }),
+                discOpen[s.name] && h(DiscoveryPanel, {
+                  server: s,
+                  onClose: () => setDiscOpen((m) => ({ ...m, [s.name]: false })),
                 }),
                 h(Status, { text: status[s.name] }),
               )),
@@ -1260,6 +1491,33 @@ window.__ModuleLoader__.load({
                 domainState.err && h(Status, { text: domainState.err, tone: 'error' }),
                 domainState.ok && h(Status, { text: domainState.ok }),
               ),
+              h('div', { style: { padding: 12, marginBottom: 12, border: `1px solid ${T.border}`, borderRadius: 6, background: T.bg2 } },
+                h('label', { style: { display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' } },
+                  h('input', {
+                    type: 'checkbox', checked: restoreExtras,
+                    'aria-label': '恢复包内额外路径（extraPaths）',
+                    onChange: (e) => setRestoreExtras(e.target.checked),
+                    style: { marginTop: 2 },
+                  }),
+                  h('div', null,
+                    h('div', { style: { fontSize: 13, fontWeight: 600 } }, '恢复包内额外路径（extraPaths，默认不恢复）'),
+                    h('p', { style: { fontSize: 12, color: T.text2, margin: '4px 0 0' } },
+                      '勾选后仅在核心数据库恢复成功后，按 MANIFEST 记录的额外路径写入备份时的原绝对路径或目标根目录映射；'
+                      + '不写范围外路径，默认拒绝覆盖目标已有目录。同机演练可留空目标根目录，跨机恢复请填写目标根目录或显式映射。'
+                    ),
+                  ),
+                ),
+                restoreExtras && h('div', { style: { marginTop: 8 } },
+                  h('label', { style: { fontSize: 12, color: T.text2 } }, '目标根目录映射（可选，留空=恢复原路径）'),
+                  h('input', {
+                    value: extrasTargetRoot,
+                    placeholder: '如 /mnt/restore-extras（将还原相对路径到此目录下）',
+                    'aria-label': '额外路径恢复目标根目录',
+                    onChange: (e) => setExtrasTargetRoot(e.target.value),
+                    style: inputStyle,
+                  }),
+                ),
+              ),
               // v0.1.13：真实进度条（恢复）与服务器级互斥提示（§14.3 / §17.1）
               taskLocked && h(Status, { text: busyHint, tone: 'warn' }),
               hostTask && hostTask.kind === 'restore' && h(TaskProgress, { task: hostTask, netError }),
@@ -1308,23 +1566,37 @@ window.__ModuleLoader__.load({
                             ? '（同大版本）'
                             : '（未能预检，若大版本不同会在 load 阶段失败并给出诊断）')
                         : '';
+                      const preExtrasText = Array.isArray(pre.extrasInPackage) && pre.extrasInPackage.length > 0
+                        ? ` 包内额外路径：${pre.extrasInPackage.length} 项（默认不恢复；需显式勾选）`
+                        : '';
                       if (!pre.targetDbName) {
-                        setOne(s.name, `${sourceText}；${targetText}${versionText}`);
+                        setOne(s.name, `${sourceText}；${targetText}${versionText}${preExtrasText}`);
                         return;
                       }
-                      setOne(s.name, `${sourceText}；${targetText}${versionText}${conflictText} 恢复中（此过程较久，请勿关闭页面）...`);
+                      setOne(s.name, `${sourceText}；${targetText}${versionText}${conflictText}${preExtrasText} 恢复中（此过程较久，请勿关闭页面）...`);
                       const { result } = await api('/restore', {
                         server: s.name,
                         packagePath: pkg,
                         confirmToken: pre.confirmToken,
                         rotateSecret,
+                        ...(restoreExtras ? {
+                          extrasRestore: {
+                            confirm: true,
+                            targetRoot: extrasTargetRoot.trim() || null,
+                          },
+                        } : {}),
                       });
                       if (result?.ok) {
                         const sr = result.secretRotation;
                         const secretText = sr?.applied
                           ? '签名密钥已重签（生产库不受影响）'
                           : (sr?.skipped ? `签名密钥未重签：${sr.reason ?? '已跳过'}` : '签名密钥重签状态未知');
-                        setOne(s.name, `恢复成功；${secretText}`);
+                        const exText = result?.extrasRestore
+                          ? (result.extrasRestore.ok
+                            ? `；额外路径恢复：${result.extrasRestore.state ?? '已提交'}（${result.extrasRestore.steps?.length ?? 0} 项）`
+                            : `；额外路径恢复失败：${result.extrasRestore.code ?? result.extrasRestore.message ?? '未知'}（核心库已恢复）`)
+                          : '';
+                        setOne(s.name, `恢复成功；${secretText}${exText}`);
                       } else {
                         setOne(s.name, `失败：${result?.error ?? '未知错误'}`);
                       }

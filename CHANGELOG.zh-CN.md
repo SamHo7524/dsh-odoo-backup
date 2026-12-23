@@ -6,6 +6,50 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.6.0] — 2026-12-24
+
+**主题：发现是证据，不是授权——扫描与预览只读；只有人工显式确认才写入正式 `extraPaths` 或恢复额外路径。**
+
+### 新增
+
+- 发现治理（`lib/discovery-model.js`、`lib/discovery-adapters.js`、`lib/discovery/collectors.js`、`lib/discovery-governance.js`、`lib/discovery-store.js`、`lib/discovery-preflight.js`）：只读扫描收集 Docker 挂载、addons 根目录、配置引用与已知软件根目录；候选携带路径、来源、证据、存在/可读、大小、覆盖状态、覆盖依据、重复关系、风险与推荐操作。
+- 发现范围按通用可解释证据过滤相关性（自建模块 URL、服务单元、配置引用、Odoo/PostgreSQL 容器证据）；代码/配置中的 Odoo 容器内路径（如 `/mnt/extra-addons/...`）在覆盖分析前映射回宿主机挂载源，避免容器别名被误判为缺失。
+- 候选状态区分已完整覆盖、未覆盖、部分覆盖、重复覆盖、不存在、权限不足、无法判断、风险；与 `scanExternalDeps` 外部依赖对账合并。无法证明已覆盖的路径保持「无法判断」或「部分覆盖」；扫描失败绝不标记为已覆盖。
+- 人工治理动作：`add` / `edit` / `remove` / `exclude` / `unexclude` / `restore-auto`，并记录审计。人工修改受保护，不被自动覆盖。发现状态仅保存在本地备份状态目录，扫描本身绝不写生产配置。
+- 服务器新增 `discoveryPolicy`（`autoFill`、`maxAutoExtras`、`maxBytes`、`allowedDataTypes`、`requiredBlocking`、`allowRebuildable`、`optionalWarn`、`rebuildableWarn`、`includeLegacyManual`），不硬编码任何服务器、主机或 IP。
+- `applyDiscoveryAutoFill`：对必填未覆盖/无法判断/风险/缺失候选阻断；**默认只预览**；只有同时 `confirm: true` 且 `applyToServer: true` 才写正式 `extraPaths`，随后重读服务器配置并验证持久化。
+- 额外路径安全恢复（v0.6.0 可选）：恢复预检返回 `extrasInPackage` 与 `manifestDiscovery`；恢复页新增默认不勾选的「恢复包内额外路径」与可选 `targetRoot` 映射。只有 `extrasRestore` + `confirm: true` 才按事务方式恢复到各条目的暂存目录；目标已存在且非空时拒绝，绝不覆盖。不勾选时仍只恢复数据库 / filestore / addons / conf。
+- Host 路由：`/discovery/state|list|status`、`/discovery/preflight`、`/discovery/audit`、`/discovery/scan`、`/discovery/action|governance`、`/discovery/apply`；Agent 工具 `scanDiscovery`、`listDiscovery`、`preflightDiscovery`、`governanceAction`、`applyDiscoveryAutoFill`；原生设置页 `DiscoveryPanel`。
+
+### 变更
+
+- `odoo_restore` 仅在已确认的恢复动作接受可选 `extrasRestore`；恢复预检继续受一次性令牌绑定，旧包格式保持可读。
+- 发现扫描与候选列表绝不写正式 `extraPaths`；所有写入均为显式操作并留有审计。
+
+### 验证
+
+- 全量 `node --test "test/**/*.test.js"`：1260 条测试，1260 条通过，0 失败；`node --test "test/v060-*.test.js"`：77 条测试，77 条通过。`node --check` 检查变更模块无错误；生产主机与文件全程只读。
+- `node --check` 干净；生产文件全程只读。
+
+## [0.5.0] — 2026-12-22
+
+**主题：默认备份目录属于平台数据，不是写死的盘符。**
+
+### 新增
+
+- `lib/backup-directory.js`：`defaultBackupDirectory()` 解析基于用户主目录的 `DSH-Odoo-Backups`；`resolveBackupDirectory(config)` 按 `backupDirectory || localBackupDir || 默认` 一致解析；`validateDirectory` 在 Linux 与 Windows 上校验目录存在/创建。
+- 远端 SSH 之前先做备份目录与写权限预检，无效路径给出清晰错误。
+
+### 变更
+
+- 移除 schema/服务中写死的 `K:/Backup/odoo` 默认值；`backupDirectory` 与 `localBackupDir` 默认值改为空，未显式配置时回落到平台无关默认目录。
+- 只配置 `localBackupDir` 时会被正确采用，旧的 `backupDirectory` 覆盖不会再静默替换它。
+- 备份状态/任务/锁路径统一经 `resolveBackupDirectory` 解析；`resolveLastBackup` 与目录预检使用同一解析器。
+
+### 验证
+
+- v0.5.0 目录/预检/无硬编码目录套件通过；发布时 1183 条测试。
+
 ## [0.4.0] — 2026-11-26
 
 **主题：备份源与恢复目标绝不能出现在同一个界面——在 GUI 里藏按钮不是安全边界，在服务层断言服务器用途才是。**

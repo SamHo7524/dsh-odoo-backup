@@ -7,8 +7,8 @@ A [DeepSeek Harness](https://github.com/) (DSH) plugin for **Odoo 19 / Odoo 20 r
 It backs up the database, filestore, addons, runtime dependencies and configuration over SSH, and restores through a temp-database verification, downtime switch and rollback-on-failure state machine. Host-key trust is **fail-closed** — an unpinned or changed host key is refused.
 
 - Bundle package name: `@local/dsh-odoo-backup`
-- Current version: `0.4.0`
-- Install source: `github:SamHo7524/dsh-odoo-backup#v0.4.0`
+- Current version: `0.6.0`
+- Install source: `github:SamHo7524/dsh-odoo-backup#v0.6.0`
 - License: private / internal use (`private: true` in `package.json`)
 
 > **Supported: Odoo 19 and Odoo 20** — both verified on real machines. Backup and restore must happen **within the same major version** (19 → 19, 20 → 20). **Cross-major-version restore (e.g. 19 ↔ 20) is NOT supported**: the precheck version gate refuses it with both versions named. Moving across major versions is a separate upgrade project (migrate first, then start a new backup baseline).
@@ -20,13 +20,13 @@ It backs up the database, filestore, addons, runtime dependencies and configurat
 In DSH, install the bundle directly from this repository:
 
 ```
-github:SamHo7524/dsh-odoo-backup#v0.4.0
+github:SamHo7524/dsh-odoo-backup#v0.6.0
 ```
 
-Or install the release tarball from the [Releases page](https://github.com/SamHo7524/dsh-odoo-backup/releases/tag/v0.4.0):
+Or install the release tarball from the [Releases page](https://github.com/SamHo7524/dsh-odoo-backup/releases/tag/v0.6.0):
 
 ```
-dsh-odoo-backup-0.4.0.tgz
+dsh-odoo-backup-0.6.0.tgz
 ```
 
 > Upgrading from `0.1.x`: the plugin was renamed from `dsh-odoo19-backup` to `dsh-odoo-backup` and this repository followed. Uninstall the old bundle (`@local/dsh-odoo19-backup`) first, then install the new one. The runtime entry id (`odoo-backup`) is unchanged, so your servers, passphrase and settings are preserved.
@@ -112,7 +112,9 @@ Excluding `cache` and lock files brings `~/.hermes` down to ≈ 4.77 GiB — wit
 2. **Space budget before packing**: the remote host needs `extra × 1.5 + dump × 2 + 512 MiB` free; otherwise the run is refused with both readable numbers (required / available).
 3. **Space precheck before downloading**: the local directory needs `archive size × 2.2`; otherwise refused, again with both numbers.
 
-**Extra paths are not automatically restored in this release.** The restore pipeline only handles database / filestore / addons / conf; restoring extra paths is a **manual step** (by design — a knowledge base is a living document and blind overwrites risk data loss):
+**Discovery governance (v0.6.0, opt-in and read-only by default).** A server can be scanned for candidate data sources (Docker mounts, addons, configuration references, software roots and explicitly unsupported/risky paths) without changing the official `extraPaths`. A generic relevance scope (evidence-based links through addon URLs, service units/working directories/environment files, Odoo/PostgreSQL containers and OpenResty server names) marks unrelated services and unrelated configuration as `excluded` with the reason; it is never keyed on a server hostname or business directory name. PostgreSQL physical data directories and SQLite database files are never copied as plain extra paths: the logical dump covers the database, and an active SQLite database is kept pending for the SQLite Online Backup API (`sqlite_online_backup_required`, never an uncheckpointed file copy). Rebuildable install/runtime trees stay `rebuildable` evidence rather than whole-tree backups. Candidates are merged with the coverage analysis into states such as covered, uncovered, partial, duplicate, missing, permission-denied, unknown or risky, with a source and evidence summary. Results are stored under the local backup state directory only; scanning alone never writes production configuration. A human-confirmed `governance` action can add/edit/exclude/remove an entry. `applyDiscoveryAutoFill` is a **preview by default**; only an explicit `confirm: true` **and** `applyToServer: true` writes the server's official `extraPaths`, then re-reads config to verify persistence. Required or ambiguous paths that cannot be proven covered stay blocked instead of being silently enabled.
+
+**Extra paths are not restored automatically unless explicitly requested (v0.6.0).** The restore precheck lists what the package contains, and the Restore tab has an unchecked-by-default **Restore extra paths from package** option (with an optional alternate target root). When enabled and confirmed, extras are restored transactionally alongside the database into per-entry staging paths; a pre-existing non-empty target is refused, never overwritten. Without that option the pipeline handles only database / filestore / addons / conf, and restoring extras remains a **manual step** (a knowledge base is a living document and blind overwrites risk data loss):
 
 ```bash
 # 1) Obtain the outer tar from the encrypted archive
@@ -156,7 +158,7 @@ mkdir -p /tmp/vault-restore && tar -xf /tmp/vault.tar.zst -C /tmp/vault-restore
 ## Development
 
 ```bash
-node --test "test/**/*.test.js"        # 1166 tests
+node --test "test/**/*.test.js"        # full suite
 node --check index.js client.js lib/*.js
 node scripts/release-sync-check.mjs    # verify tags ↔ GitHub Releases ↔ CHANGELOG ↔ README
 ```
@@ -194,9 +196,9 @@ The project is **not** a local git checkout during development; releases are pub
 
 ## Status & limitations
 
-- 1166 / 1166 unit tests pass; `node --check` clean across `index.js`, `client.js`, `lib/*.js` and the release scripts.
+- Unit tests pass; `node --check` clean across `index.js`, `client.js`, `lib/*.js` and the release scripts.
 - Real-machine verified: `odoo_backup` `listServers` / `test` over SSH, `odoo_restore` status, the native settings section and its HTTP routes.
 - **Not executed / not authorized**: real R1 downtime switch on the production primary database, agent-driven browser click-through, production deployment. Production servers were read-only throughout development.
 - Host-side changes require a **full DSH restart**; the Client half only needs a hard refresh.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full history (0.1.0 → 0.4.0), including the root-cause chains behind the path, DB-name, addons-deploy, volatile-config and tool-output defects.
+See [CHANGELOG.md](./CHANGELOG.md) for the full history (0.1.0 → 0.6.0), including the root-cause chains behind the path, DB-name, addons-deploy, volatile-config, tool-output, discovery-governance and extra-path restore defects.

@@ -6,6 +6,50 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.6.0] — 2026-12-24
+
+**Theme: discovery is evidence, not permission — scan and preview are read-only; only an explicit human-confirmed apply writes official `extraPaths` or restores extras.**
+
+### Added
+
+- Discovery governance (`lib/discovery-model.js`, `lib/discovery-adapters.js`, `lib/discovery/collectors.js`, `lib/discovery-governance.js`, `lib/discovery-store.js`, `lib/discovery-preflight.js`): read-only scans collect Docker mounts, addons roots, configuration references and known software roots; candidates carry path, source, evidence, existence/readability, size, coverage, coverage evidence, duplicate relation, risk and recommendation.
+- Relevance filtering for discovery scope is derived generically from addon source URLs, service units, configuration references and Odoo/PostgreSQL container evidence; Odoo container paths (for example `/mnt/extra-addons/...`) are mapped to their host mount sources before coverage analysis, so container aliases are not misreported as missing.
+- Candidate states distinguish covered / uncovered / partial / duplicate / missing / permission-denied / unknown / risky. `scanExternalDeps` coverage is reconciled with discovered candidates; paths that cannot be proven covered stay `unknown` or `partial`, and scan failure never marks anything covered.
+- Human governance actions: `add` / `edit` / `remove` / `exclude` / `unexclude` / `restore-auto`, with audit records. Manual edits are protected from automatic overwrite. Discovery state is stored locally under the backup state directory, never in production config by scanning alone.
+- Server `discoveryPolicy` (`autoFill`, `maxAutoExtras`, `maxBytes`, `allowedDataTypes`, `requiredBlocking`, `allowRebuildable`, `optionalWarn`, `rebuildableWarn`, `includeLegacyManual`) is supported without hardcoding a particular server, host or IP.
+- `applyDiscoveryAutoFill`: blocks on required uncovered/unknown/risky/missing candidates; **previews by default**; writes official `extraPaths` only with `confirm: true` **and** `applyToServer: true`, then re-reads the server config and verifies persistence.
+- Opt-in extra-path restore (v0.6.0): restore precheck reports `extrasInPackage` and `manifestDiscovery`; the Restore tab has an unchecked-by-default **Restore extra paths from package** option and optional `targetRoot` mapping. With `extrasRestore` + `confirm: true`, extras are restored transactionally into per-entry staging directories; a pre-existing non-empty target is refused, never overwritten. Without the option, behavior stays DB / filestore / addons / conf only.
+- Host routes: `/discovery/state|list|status`, `/discovery/preflight`, `/discovery/audit`, `/discovery/scan`, `/discovery/action|governance`, `/discovery/apply`; Agent tools `scanDiscovery`, `listDiscovery`, `preflightDiscovery`, `governanceAction`, `applyDiscoveryAutoFill`; native settings UI `DiscoveryPanel`.
+
+### Changed
+
+- `odoo_restore` accepts optional `extrasRestore` only for confirmed restore actions; restore precheck remains one-time-token bound and keeps old package format readable.
+- Discovery scanning and candidate listing never write formal `extraPaths`; all writes are explicit and audited.
+
+### Verification
+
+- Full `node --test "test/**/*.test.js"`: 1260 tests, 1260 pass, 0 fail. `node --test "test/v060-*.test.js"`: 77 tests, 77 pass. `node --check` clean on changed modules; authoritative production hosts and files were read-only throughout.
+- `node --check` clean; authoritative production files were read-only throughout.
+
+## [0.5.0] — 2026-12-22
+
+**Theme: a default backup directory is platform data, not a hardcoded drive letter.**
+
+### Added
+
+- `lib/backup-directory.js`: `defaultBackupDirectory()` resolves a user-home-based `DSH-Odoo-Backups` directory; `resolveBackupDirectory(config)` applies `backupDirectory || localBackupDir || default` consistently; `validateDirectory` checks existence/creation on both Linux and Windows.
+- Preflight validation of the backup directory and write access before SSH/remote work; clear error reporting for invalid paths.
+
+### Changed
+
+- Removed hardcoded `K:/Backup/odoo` defaults from schema/service paths; `backupDirectory` and `localBackupDir` now default to empty and fall back to the platform-independent default unless explicitly configured.
+- A local config containing only `localBackupDir` is honored; the obsolete `backupDirectory` override can no longer silently replace it.
+- Backup state/task/lock paths resolve through `resolveBackupDirectory`; `resolveLastBackup` and directory precheck use the same resolver.
+
+### Verification
+
+- v0.5.0 directory/precheck/no-hardcoded-dir suites pass; 1183 tests at release.
+
 ## [0.4.0] — 2026-11-26
 
 **Theme: a backup source and a restore target must never share a screen — hiding a button in the GUI is not a safety boundary, asserting the server's role at the service layer is.**

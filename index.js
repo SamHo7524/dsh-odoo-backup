@@ -98,6 +98,24 @@ export const Config = z.object({
             + '两类互斥：备份源绝不出现在恢复页，恢复目标绝不出现在备份页；'
             + '服务层在备份/恢复/中立化入口强制校验，不只是界面隐藏',
           ),
+        serverId: z
+          .string()
+          .default('')
+          .description('v0.6.0：插件生成的稳定服务器 UUID（发现治理状态隔离键；空则首次保存时生成）'),
+        discoveryPolicy: z
+          .object({
+            autoFill: z.boolean().default(true).description('允许自动填充未覆盖的非风险依赖到 extraPaths 计划'),
+            maxAutoExtras: z.number().default(64).description('自动填充候选上限（不沿用固定 MAX_EXTRAS=8 截断）'),
+            maxBytes: z.union([z.number(), z.const(null)]).default(null).description('自动填充路径体积上限（字节）；null 不限制'),
+            allowedDataTypes: z.union([z.array(z.string()), z.const(null)]).default(null).description('允许自动填充的数据类型；null 不限制'),
+            requiredBlocking: z.boolean().default(true).description('必需依赖未覆盖时阻断备份'),
+            allowRebuildable: z.boolean().default(false).description('是否允许自动填充可重建依赖'),
+            optionalWarn: z.boolean().default(false).description('可选依赖未覆盖是否告警'),
+            rebuildableWarn: z.boolean().default(false).description('可重建依赖跳过是否告警'),
+            includeLegacyManual: z.boolean().default(true).description('保留旧 extraPaths 作为 manual_legacy'),
+          })
+          .default({})
+          .description('v0.6.0：服务器级发现治理策略（证据充分才自动填充；人工字段锁定）'),
       }),
     )
     .default([])
@@ -152,7 +170,34 @@ export function apply(ctx, config) {
   // v0.1.11：官方凭证服务（备份加密口令）。service 创建在 web inject 之外，
   // 因此 credentials 必须独立 inject 后经 refs 透传给 service（CRED-15）。
   const credsRef = { current: undefined };
+  const settingsRef = { current: undefined };
   ctx.inject(['credentials'], (cctx) => { credsRef.current = cctx.credentials; });
+
+  /**
+   * v0.6.0：把确认后的 extraPaths 计划写回官方服务器配置（仍走 settings.update 活引用）。
+   * 写入前保持字段白名单，失败不留下半更新。
+   */
+  async function updateServerExtras(name, extras) {
+    if (!settingsRef.current || typeof settingsRef.current.update !== 'function') {
+      return { ok: false, code: 'E_SETTINGS_UNAVAILABLE', reason: 'Host 设置服务不可用，无法写入 extraPaths' };
+    }
+    const list = unwrapVolatile(config.servers) ?? [];
+    if (!Array.isArray(list) || !list.some((s) => s.name === name)) {
+      return { ok: false, code: 'E_SERVER_NOT_FOUND', reason: `未找到服务器: ${name}` };
+    }
+    if (!Array.isArray(extras)) {
+      return { ok: false, code: 'E_INVALID_EXTRAS', reason: 'extraPaths 必须是数组' };
+    }
+    const normalized = extras.map((e) => ({
+      name: String(e?.name ?? '').trim(),
+      path: String(e?.path ?? '').trim(),
+      exclude: Array.isArray(e?.exclude) ? e.exclude.map((x) => String(x)) : [],
+      maxBytes: Number.isInteger(e?.maxBytes) && e.maxBytes > 0 ? e.maxBytes : null,
+    }));
+    const next = list.map((s) => (s.name === name ? { ...s, extraPaths: normalized } : s));
+    await settingsRef.current.update(entryId, { servers: next });
+    return { ok: true, extras: normalized };
+  }
 
   // 一个操作，两个调用者：service 是唯一实现，工具与 UI 都走它。
   // 显式注入 scanHostKey / pinHostKey：让 fingerprint / pin 与既有操作共用同一
@@ -165,6 +210,7 @@ export function apply(ctx, config) {
       scanHostKey,
       pinHostKey,
       get credentials() { return credsRef.current; },
+      updateServerExtras,
     },
   });
   const tokenStore = createTokenStore();
@@ -180,6 +226,7 @@ export function apply(ctx, config) {
 
   // UI 数据面：设置页的服务器列表/备份/恢复按钮调用这些路由。
   ctx.inject(['webServer', 'settings', 'credentials'], (webCtx) => {
+    settingsRef.current = webCtx.settings;
     webCtx.effect(
       () => webCtx.webServer.register({
         kind: 'prefix',
@@ -361,7 +408,22 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
         if (!roleCheck.ok) {
           throw new Error(`服务器「${name}」的用途非法：${roleCheck.reason}`);
         }
-        normalized.push({ ...s, name, role: roleCheck.role });
+        // v0.6.0：serverId 是稳定 UUID；缺省保留同名旧值，否则生成一次并持久化。
+        // 内联实现以避免测试抽取 handler 时依赖额外注入。
+        const rawPrev = config?.servers;
+        const prevList = Array.isArray(rawPrev)
+          ? rawPrev
+          : (rawPrev && typeof rawPrev.get === 'function' ? rawPrev.get() : []);
+        const prev = (Array.isArray(prevList) ? prevList : []).find((x) => x?.name === name);
+        const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+        let serverId = String(s.serverId ?? '').trim().toLowerCase();
+        if (!uuidRe.test(serverId)) serverId = String(prev?.serverId ?? '').trim().toLowerCase();
+        if (!uuidRe.test(serverId)) {
+          serverId = globalThis.crypto?.randomUUID
+            ? globalThis.crypto.randomUUID()
+            : `${Date.now().toString(16)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
+        }
+        normalized.push({ ...s, name, role: roleCheck.role, serverId });
       }
       if (!settings || typeof settings.update !== 'function') {
         throw new Error('Host 设置服务不可用，无法保存配置');
@@ -378,6 +440,8 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
           name: s.name, host: s.host, port: s.port ?? 22, user: s.user ?? 'root',
           keyPath: s.keyPath ?? '', sshConfigAlias: s.sshConfigAlias ?? '',
           pinnedFingerprint: s.pinnedFingerprint ?? '',
+          serverId: s.serverId ?? '',
+          discoveryPolicy: s.discoveryPolicy ?? null,
         })),
       });
     }
@@ -439,6 +503,51 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
       const discovery = result?.instances?.[0]?.dbNameDiscovery ?? null;
       const autoPersistedDbName = await persistAutoDbName(body.server, discovery);
       return send(200, { ok: true, result, autoPersistedDbName });
+    }
+    // ---------------- v0.6.0 发现治理（只读扫描 / 本地状态 / 人工确认后写 extraPaths） ----------------
+    if (route === '/discovery/state' || route === '/discovery/list' || route === '/discovery/status') {
+      const sname = body.server || url.searchParams.get('server');
+      if (!sname) throw new Error('缺少 server 参数');
+      return send(200, await service.listDiscovery(sname));
+    }
+    if (route === '/discovery/preflight') {
+      const sname = body.server || url.searchParams.get('server');
+      if (!sname) throw new Error('缺少 server 参数');
+      return send(200, await service.preflightDiscovery(sname));
+    }
+    if (route === '/discovery/audit') {
+      const sname = body.server || url.searchParams.get('server');
+      if (!sname) throw new Error('缺少 server 参数');
+      return send(200, await service.listDiscovery(sname, { auditLimit: Number(body.limit) > 0 ? Number(body.limit) : 100 }));
+    }
+    if (route === '/discovery/scan') {
+      if (req.method !== 'POST') throw new Error('发现扫描只接受 POST');
+      if (!body.server) throw new Error('缺少 server 参数');
+      const srvNow = (unwrapVolatile(config.servers) ?? []).find((x) => x.name === body.server);
+      return send(200, await service.scanDiscovery(body.server, {
+        policy: body.policy ?? srvNow?.discoveryPolicy ?? null,
+      }));
+    }
+    if (route === '/discovery/action' || route === '/discovery/governance') {
+      if (req.method !== 'POST') throw new Error('治理动作只接受 POST');
+      if (!body.server) throw new Error('缺少 server 参数');
+      if (!body.action) throw new Error('缺少 action 参数');
+      return send(200, await service.governanceAction(body.server, {
+        action: body.action,
+        payload: body.payload ?? {},
+        confirm: body.confirm === true,
+        actor: typeof body.actor === 'string' ? body.actor : 'human',
+      }));
+    }
+    if (route === '/discovery/apply') {
+      if (req.method !== 'POST') throw new Error('应用自动填充计划只接受 POST');
+      if (!body.server) throw new Error('缺少 server 参数');
+      return send(200, await service.applyDiscoveryAutoFill(body.server, {
+        confirm: body.confirm === true,
+        applyToServer: body.applyToServer === true,
+        policy: body.policy ?? null,
+        actor: typeof body.actor === 'string' ? body.actor : 'human',
+      }));
     }
     if (route === '/backup') {
       // 自愈通道：handler 每次请求都有 webCtx.credentials，补挂给 service
@@ -587,6 +696,9 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
         versionCheck: gate?.level ?? 'unknown',
         versionMessage: gate?.ok ? gate.message : null,
         versionWarning: gate?.warning ?? null,
+        // v0.6.0：只读预览包内 extraPaths 与发现元数据；默认不恢复 extras。
+        extrasInPackage: Array.isArray(preview?.extrasInPackage) ? preview.extrasInPackage : [],
+        manifestDiscovery: preview?.manifestDiscovery ?? null,
       });
     }
     if (route === '/restore') {
@@ -604,6 +716,10 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
           neutralize: Boolean(body.neutralize),
           // 默认开启；显式传 false 才关闭（保留备份原密钥）。
           rotateSecret: body.rotateSecret !== false,
+          // v0.6.0：额外路径默认绝不恢复；仅显式 confirm:true 的对象才在核心恢复成功后执行。
+          ...(body.extrasRestore && typeof body.extrasRestore === 'object' && body.extrasRestore.confirm === true
+            ? { extrasRestore: body.extrasRestore }
+            : {}),
         }),
       });
     }

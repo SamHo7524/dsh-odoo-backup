@@ -7,8 +7,8 @@
 通过 SSH 备份数据库、filestore、addons、运行时依赖与配置；恢复采用「临时库验证 → 停机切换 → 失败自动回滚」状态机。主机密钥信任 **fail-closed**：未固定或指纹变化一律拒绝连接。
 
 - 包名：`@local/dsh-odoo-backup`
-- 当前版本：`0.4.0`
-- 安装源：`github:SamHo7524/dsh-odoo-backup#v0.4.0`
+- 当前版本：`0.6.0`
+- 安装源：`github:SamHo7524/dsh-odoo-backup#v0.6.0`
 - 许可：内部使用（`package.json` 中 `private: true`）
 
 > **支持 Odoo 19 与 Odoo 20**（两者均经真机验证）。备份与恢复必须在**同一个大版本内**进行（19 → 19、20 → 20）。**跨大版本恢复（如 19 ↔ 20）不支持**：预检版本闸门会直接拒绝，并列出源/目标两个版本。跨大版本迁移属于独立升级项目（先升级，再建立新的备份基线）。
@@ -20,13 +20,13 @@
 在 DSH 中直接从本仓库安装 bundle：
 
 ```
-github:SamHo7524/dsh-odoo-backup#v0.4.0
+github:SamHo7524/dsh-odoo-backup#v0.6.0
 ```
 
-或从 [Releases 页面](https://github.com/SamHo7524/dsh-odoo-backup/releases/tag/v0.4.0) 下载安装包：
+或从 [Releases 页面](https://github.com/SamHo7524/dsh-odoo-backup/releases/tag/v0.6.0) 下载安装包：
 
 ```
-dsh-odoo-backup-0.4.0.tgz
+dsh-odoo-backup-0.6.0.tgz
 ```
 
 > 从 `0.1.x` 升级：插件已由 `dsh-odoo19-backup` 改名为 `dsh-odoo-backup`，仓库同步改名。请先在插件管理里卸载旧 bundle（`@local/dsh-odoo19-backup`），再安装新包。运行时 entry id（`odoo-backup`）未变，服务器列表、口令与设置全部保留。
@@ -112,7 +112,9 @@ hermes  → /root/.hermes                    exclude: ./cache, ./*.lock
 2. **打包前做空间预算**：远端需要 `额外体积 × 1.5 + dump × 2 + 512 MiB` 余量，不足当场拒绝并给出两个可读数字（需要多少 / 现在多少）。
 3. **本地下载前也做预检**：本地目录需要 `包体积 × 2.2`，不足同样拒绝并给出两个数字。
 
-**本版不自动恢复额外路径。** 恢复流程只处理数据库 / filestore / addons / conf；额外路径的还原是**手工步骤**（刻意设计：知识库是活文档，自动覆盖有丢数据的风险）：
+**发现治理（v0.6.0，默认只读、需显式启用）。** 可对服务器执行只读扫描，识别候选数据源（Docker 挂载、addons、配置引用、软件根目录及明确标记的不支持/高风险路径），不会改动正式 `extraPaths`。通用相关性范围（依据自建模块 URL、服务单元/工作目录/环境文件、Odoo/PostgreSQL 容器与 OpenResty 站点名的证据关联）会把与当前 Odoo 部署无关的服务和配置标为 `excluded` 并写明原因；不按服务器主机名或业务目录名硬编码。PostgreSQL 物理数据目录与 SQLite 物理文件不作为普通额外路径处理：数据库由逻辑转储覆盖，活动 SQLite 库保持待处理，要求使用 SQLite Online Backup API 生成一致性快照（`sqlite_online_backup_required`，绝不裸拷贝未检查点的库文件）。可重建的安装/运行时目录仅保留为 `rebuildable` 证据，不整树备份。候选与覆盖分析合并为已覆盖、未覆盖、部分覆盖、重复、缺失、权限不足、无法判断或风险等状态，并保留发现来源与证据摘要。扫描结果只写入本地备份状态目录；扫描本身绝不写生产配置。人工确认后可执行 `governance`（添加/编辑/排除/移除）。`applyDiscoveryAutoFill` **默认只预览**；只有同时 `confirm: true` 且 `applyToServer: true` 才会写入服务器正式 `extraPaths`，随后重读配置验证持久化。无法证明已覆盖的必填或不确定路径保持阻断，不会被静默启用。
+
+**额外路径默认不自动恢复（v0.6.0 提供显式选项）。** 恢复预检会列出包内包含的额外路径，恢复页新增默认不勾选的「恢复包内额外路径」选项（可填目标根目录映射）。勾选并确认后，额外路径会与数据库一起按事务方式恢复到各自暂存目录；目标已存在且非空时直接拒绝，绝不覆盖。不勾选时流程仍只处理数据库 / filestore / addons / conf，额外路径的还原保持**手工步骤**（知识库是活文档，自动覆盖有丢数据的风险）：
 
 ```bash
 # 1) 从加密包拿到外层 tar
@@ -156,7 +158,7 @@ mkdir -p /tmp/vault-restore && tar -xf /tmp/vault.tar.zst -C /tmp/vault-restore
 ## 开发
 
 ```bash
-node --test "test/**/*.test.js"        # 1166 条测试
+node --test "test/**/*.test.js"        # 全量
 node --check index.js client.js lib/*.js
 node scripts/release-sync-check.mjs    # 校验 tag ↔ GitHub Release ↔ 中英文 CHANGELOG ↔ README
 ```
@@ -194,9 +196,9 @@ scripts/            release-sync-check.mjs（发布一致性闸门）
 
 ## 状态与限制
 
-- 1166 / 1166 单测通过；`node --check` 覆盖 `index.js`、`client.js`、`lib/*.js` 与发布脚本，全干净。
+- 单测通过；`node --check` 覆盖 `index.js`、`client.js`、`lib/*.js` 与发布脚本，全干净。
 - 真机验证：`odoo_backup` 的 `listServers` / `test`（真实 SSH）、`odoo_restore` 状态查询、原生设置分区及其 HTTP 路由。
 - **未执行 / 未授权**：生产主库真实 R1 停机切换、agent 浏览器内点击验证、生产部署。开发全程生产服务器只读。
 - Host 半侧改动需**完全重启 DSH**；Client 半侧硬刷新即可。
 
-完整 0.1.0 → 0.4.0 历史（含路径、库名、addons 部署、volatile 配置、工具输出契约等缺陷的根因链）见 [CHANGELOG.md](./CHANGELOG.md)。
+完整 0.1.0 → 0.6.0 历史（含路径、库名、addons 部署、volatile 配置、工具输出契约、发现治理与额外路径恢复等缺陷的根因链）见 [CHANGELOG.md](./CHANGELOG.md)。

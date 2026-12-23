@@ -55,7 +55,9 @@ test('odoo_backup: 工具元数据与参数 schema 完整', () => {
     [...backupTool.parameters.properties.action.enum].sort(),
     // v0.2.6：新增 scanExternalDeps（只读对账外部依赖的灾备覆盖）。
     // 这是契约扩展不是回归——旧断言在此同步。
-    ['backup', 'discover', 'fingerprint', 'listServers', 'pin', 'scanExternalDeps', 'test'],
+    ['backup', 'discover', 'fingerprint', 'listServers', 'pin', 'scanExternalDeps', 'test',
+      // v0.6.0：发现治理动作（只读扫描/状态 + 人工确认的本地治理）。
+      'scanDiscovery', 'listDiscovery', 'preflightDiscovery', 'governanceAction', 'applyDiscoveryAutoFill'].sort(),
   );
   assert.ok(backupTool.parameters.properties.fingerprint,
     'pin 动作需要 fingerprint 参数来传递人工核对过的指纹');
