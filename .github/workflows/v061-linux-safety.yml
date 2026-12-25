@@ -1,0 +1,74 @@
+name: v0.6.1 Linux extras safety
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/v0.6.1-extras-safety
+    paths:
+      - '.github/workflows/v061-linux-safety.yml'
+      - 'scripts/verify-linux.mjs'
+      - 'lib/extras-restore.js'
+      - 'lib/extras-archive.js'
+      - 'lib/crypto.js'
+      - 'lib/extra-paths.js'
+      - 'lib/server-identity.js'
+      - 'test/v061-extras-safety.test.js'
+      - 'test/v060-extras-restore.test.js'
+      - 'test/linux-v061-extras-safety.test.mjs'
+      - 'test/v061-linux-verification.test.js'
+      - 'test/fixtures/extras-crash-child.mjs'
+  pull_request:
+    paths:
+      - '.github/workflows/v061-linux-safety.yml'
+      - 'scripts/verify-linux.mjs'
+      - 'lib/extras-restore.js'
+      - 'lib/extras-archive.js'
+      - 'lib/crypto.js'
+      - 'lib/extra-paths.js'
+      - 'lib/server-identity.js'
+      - 'test/v061-extras-safety.test.js'
+      - 'test/v060-extras-restore.test.js'
+      - 'test/linux-v061-extras-safety.test.mjs'
+      - 'test/v061-linux-verification.test.js'
+      - 'test/fixtures/extras-crash-child.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v061-linux-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux-extras-safety:
+    name: Linux extras safety / Node ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node:
+          - '22.x'
+          - '24.x'
+    steps:
+      - name: Checkout safety branch
+        uses: actions/checkout@v4
+
+      - name: Install Node.js runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+
+      - name: Run Linux-only fault-injection verification
+        run: node scripts/verify-linux.mjs --proof-dir "artifacts/linux-node-${{ matrix.node }}"
+
+      - name: Upload Linux verification proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v061-linux-extras-safety-node-${{ matrix.node }}-run-${{ github.run_attempt }}
+          path: artifacts/linux-node-${{ matrix.node }}
+          if-no-files-found: error
+          retention-days: 14
