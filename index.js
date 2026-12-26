@@ -140,6 +140,20 @@ export const Config = z.object({
     .description('备份加密口令（aes-256-gcm）。必填：未配置时备份将被拒绝（R10 强制加密，不生成明文包）'),
   sshTimeoutMs: z.number().default(30000).description('SSH 连接超时（毫秒）'),
   transferTimeoutMs: z.number().default(3600000).description('传输超时（毫秒）'),
+  // v0.6.2（P2）：分片传输重试。默认 1 = 不重试，与 v0.6.1 行为完全一致；
+  // 只有显式配置 >1 才会启用指数退避重试，避免悄悄改变既有失败语义。
+  chunkRetryMaxAttempts: z
+    .number()
+    .default(1)
+    .description('分片传输最大尝试次数（含首次；1=不重试）'),
+  chunkRetryBaseDelayMs: z
+    .number()
+    .default(0)
+    .description('分片重试退避基数（毫秒；0=不等待）'),
+  chunkRetryMaxDelayMs: z
+    .number()
+    .default(0)
+    .description('分片重试退避上限（毫秒；0=不设上限）'),
   allowUnencryptedPackage: z
     .boolean()
     .default(false)

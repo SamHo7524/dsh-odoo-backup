@@ -6,6 +6,23 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.6.2] — 2026-12-26
+
+**Security patch (fail-closed): plaintext cleanup is now bound to a verifiable task identity and a closed deletion scope. Real Linux Shell attack validation found four cross-task / arbitrary-directory deletion defects in the initial 0.6.2 cleanup guards; all four are fixed and re-verified. No production deployment was performed before this release.**
+
+### Security
+
+- **Task identity before deletion:** new remote backup tasks create a CSPRNG ownership token (`.dsh-task-owner`, `randomBytes(16)`) after the outer tar is built, so it never enters the user's backup archive. The token is persisted in `taskNonce` on the chunk manifest and reused on resume. Cleanup requires the token to be a regular (non-symlink) file whose contents match the caller's nonce, distinguishing the current task from another otherwise identical valid task.
+- **Closed deletion scope:** removed `rm -rf "$W"` from both remote cleanup paths. The script verifies the authenticated tar's SHA-256, requires the tar name to be paired with the task workDir, compares the tar member list against the workDir top-level inventory (rejecting absolute paths, `..`, extra files, subdirectories, symlinks, hardlinks, FIFOs and devices), then deletes exact names with `rm -f "./$name"` and closes with `rmdir "$W"`.
+- **stdin integrity and strict naming:** reject extra stdin lines (newline injection field shift), control characters in paths, and workDir names that do not match the producer's `odoo-backup-YYYYMMDD-HHMMSS` format. Both chunked and single-file paths share one `ownershipGuardLines()` source of truth.
+- **Real Linux Shell acceptance:** WSL2 Ubuntu 24.04.5 LTS / dash, 37 scenarios (4 normal + 26 guard + 7 attack). Before hardening, all 7 attack cases deleted foreign files with `rc=0` and `===CLEANUP_OK===`; after hardening, 4/4 normal cleanups succeed, 33/33 rejections delete nothing, 135/135 protected sentinels remain intact, and no `/PWNED` marker is created. Full suite: 1392 pass, 0 fail, 1 skip.
+- **Honest boundary:** POSIX shell cannot eliminate TOCTOU directory replacement by an attacker with equal write permission to the task parent; an ownership token alone cannot prove directory ownership against such an attacker. See `technical-review.md` and the DSH Resource Deletion Security Principle.
+
+### Added
+
+- Local plaintext cleanup (P1, AC-CLEAN-1..8) and chunk transfer retry with exponential backoff (P2, AC-RETRY-1..7), configurable through `chunkRetryMaxAttempts` / `chunkRetryBaseDelayMs` / `chunkRetryMaxDelayMs` with backward-compatible defaults (`maxAttempts=1`, zero delay).
+- `verifyEncryptedPackage` fail-closed check before any plaintext removal; cleanup results are reported in `runBackup`'s `cleanup` and `remoteCleanup` fields without masking a successful encrypted backup.
+
 ## [0.6.1] — 2026-12-24
 
 **Security patch (fail-closed): automatic remote restore of extra paths, announced in 0.6.0, is withdrawn. Backup of extra paths and core database/filestore/addons/config restore are unchanged.**

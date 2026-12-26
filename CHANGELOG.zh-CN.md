@@ -6,6 +6,23 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.6.2] — 2026-12-26
+
+**安全修复（fail-closed）：明文清理现在绑定可验证的任务身份与封闭删除范围。Linux 真实 Shell 攻击验收在 0.6.2 初版守卫中发现四类跨任务 / 任意目录删除缺陷，已全部修复并复验。本版本发布前未做任何生产部署。**
+
+### 安全
+
+- **先认证任务身份，再删除：** 新建远端备份任务在外层 tar 打包完成后写入 CSPRNG 归属凭证 `.dsh-task-owner`（`randomBytes(16)`），因此不会进入用户备份包。凭证随分片 manifest 的 `taskNonce` 持久化，续传沿用。清理要求凭证是普通文件（非符号链接）且内容与本次调用 nonce 一致，从而区分「本任务」与「结构完全相同、同样合法的其他任务」。
+- **封闭删除范围：** 两条远端清理路径均移除 `rm -rf "$W"`。脚本核对已认证 tar 的 SHA-256、要求 tar 与 workDir 同名成套、比对 tar 成员清单与 workDir 顶层条目（拒绝绝对路径、`..`、多余文件、子目录、符号链接、硬链接、FIFO 与设备），再按精确文件名 `rm -f "./$name"` 逐项删除，最后用 `rmdir "$W"` 收口。
+- **stdin 完整性与严格命名：** 拒绝多余 stdin 行（换行注入字段错位）、路径中的控制字符，以及不符合生产者 `odoo-backup-YYYYMMDD-HHMMSS` 形态的 workDir 名。分片与小文件两条路径共用同一份 `ownershipGuardLines()` 事实源。
+- **真实 Linux Shell 验收：** WSL2 Ubuntu 24.04.5 LTS / dash，37 场景（4 正常 + 26 守卫 + 7 攻击）。加固前 7 个攻击场景全部以 `rc=0` + `===CLEANUP_OK===` 删除了外部文件；加固后 4/4 正常清理成功，33/33 拒绝场景零删除，135/135 受保护哨兵完好，未产生 `/PWNED` 标记。全量测试 1392 通过、0 失败、1 跳过。
+- **诚实边界：** POSIX shell 无法消除同权限并发攻击者对任务父目录的目录替换 TOCTOU；凭证本身也不能单独向此类攻击者证明目录归属。详见 `technical-review.md` 与 DSH 资源删除安全原则。
+
+### 新增
+
+- 本地明文清理（P1，AC-CLEAN-1..8）与分片传输指数退避自动重试（P2，AC-RETRY-1..7），可通过 `chunkRetryMaxAttempts` / `chunkRetryBaseDelayMs` / `chunkRetryMaxDelayMs` 配置，默认值向后兼容（`maxAttempts=1`、零延迟）。
+- 明文删除前执行 `verifyEncryptedPackage` fail-closed 校验；清理回执写入 `runBackup` 返回值的 `cleanup` 与 `remoteCleanup` 字段，不改变已成功加密备份的结果。
+
 ## [0.6.1] — 2026-12-24
 
 **安全修复（fail-closed）：撤回 0.6.0 宣布的额外路径远程自动恢复。额外路径备份、以及数据库 / filestore / addons / 配置的核心恢复不受影响。**
