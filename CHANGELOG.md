@@ -6,6 +6,17 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.6.3] — 2026-12-28
+
+**Bug fix (settings UI): `DiscoveryPanel` scope repaired so the "额外路径发现与治理" panel expands without crashing the settings section.**
+
+### Fixed
+
+- **Settings page blank on "额外路径发现与治理":** in `client.js`, `function DiscoveryPanel({ server, onClose })` had been accidentally placed inside `TrustHostPanel`'s `<input type="file" onChange>` callback, between `if (!realPath) { ... return; }` and the subsequent `patch({ keyPath: realPath, ... })`. Clicking the governance button rendered `h(DiscoveryPanel, ...)` from `OdooBackupPanel` (`apply(ctx)` scope), throwing `ReferenceError: DiscoveryPanel is not defined` and crashing the `settings.section` slot (`slot.crashed`, `abdicated: true`), leaving the entire settings page blank. `node --check` could not catch it because the syntax was valid. Moved the 218-line `DiscoveryPanel` block verbatim out of the callback to `apply(ctx)` scope after `TrustHostPanel` closes and before `OdooNavIcon`, with no logic changes.
+- **Regression coverage:** added `test/client-discovery-scope.test.js` with scope-depth assertions and real React 18 `renderToStaticMarkup` rendering of `settings.section`, `DiscoveryPanel` expansion and `TrustHostPanel`; RED before fix (4 failures, scope depth `disc=7 trust=4`), GREEN after fix (4/4). Full suite: 1396 pass, 0 fail, 1 skip.
+
+All 0.6.2 security hardening (task-owned `.dsh-task-owner`, closed deletion scope, tar SHA-256 + member inventory, stdin integrity) is unchanged.
+
 ## [0.6.2] — 2026-12-26
 
 **Security patch (fail-closed): plaintext cleanup is now bound to a verifiable task identity and a closed deletion scope. Real Linux Shell attack validation found four cross-task / arbitrary-directory deletion defects in the initial 0.6.2 cleanup guards; all four are fixed and re-verified. No production deployment was performed before this release.**

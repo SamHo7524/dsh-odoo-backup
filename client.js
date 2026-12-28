@@ -271,6 +271,95 @@ window.__ModuleLoader__.load({
                     return;
     }
 
+                  patch({ keyPath: realPath, pubkey: '', installCmd: '', pubkeyErr: '', manualKeyPath: false });
+                },
+              }),
+              h(Btn, {
+                disabled: !!state?.busy,
+                onClick: () => {
+                  // 精确定位本面板的 file input，避免多台服务器展开时选错
+                  let el = null;
+                  if (typeof document !== 'undefined') {
+                    const all = document.querySelectorAll('input[data-trust-file-input]');
+                    for (const input of all) {
+                      if (input.getAttribute('data-trust-file-input') === server.name) { el = input; break; }
+                    }
+                  }
+                  if (el) el.click();
+                },
+              }, '选择私钥文件'),
+              h('span', { style: { color: T.text2, fontSize: 12 } },
+                state?.keyPath ? `已选择：${state.keyPath}` : '尚未选择私钥文件'),
+              h(Btn, {
+                onClick: () => patch({ manualKeyPath: !state?.manualKeyPath }),
+              }, '手动输入路径'),
+            ),
+            // 只读路径显示（文件浏览器选择后的结果，不可直接编辑）
+            h('input', {
+              value: state?.keyPath ?? '',
+              placeholder: '通过「选择私钥文件」自动填入，无需自己输入',
+              'aria-label': '本机私钥路径',
+              readOnly: true,
+              style: { ...inputStyle, opacity: 0.85, cursor: 'default' },
+            }),
+            // 降级：浏览器环境或用户主动切换时允许手动输入
+            state?.manualKeyPath && h('input', {
+              value: state?.manualKeyPathValue ?? '',
+              placeholder: '手动输入本机私钥路径（仅在文件选择不可用时使用）',
+              'aria-label': '手动输入本机私钥路径',
+              onChange: (e) => patch({ manualKeyPathValue: e.target.value }),
+              style: inputStyle,
+            }),
+            state?.manualKeyPath && h(Btn, {
+              onClick: () => {
+                const v = (state?.manualKeyPathValue ?? '').trim();
+                if (!v) { patch({ pubkeyErr: '请填写私钥路径' }); return; }
+                patch({ keyPath: v, pubkey: '', installCmd: '', pubkeyErr: '' });
+              },
+            }, '使用此路径'),
+            h('p', { style: { color: T.text2, fontSize: 12, marginTop: 0 } },
+              '选择私钥文件后，插件只读取同名 .pub 公钥展示给你；私钥内容绝不读取、绝不上传、绝不出现在任何接口响应里。'),
+            h(Btn, { disabled: !!state?.busy, onClick: onLoadPubkey }, '读取本机公钥'),
+            !state?.keyPath && !state?.pubkey && !state?.manualKeyPath && h(Status, {
+              text: '请先点「选择私钥文件」用文件浏览器选择本机私钥，再点「读取本机公钥」；无需自己输入路径。', tone: 'warn',
+            }),
+            state?.pubkey && h('pre', {
+              style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: T.bg2, padding: 8, borderRadius: 4, margin: '6px 0' },
+            }, state.pubkey),
+            state?.pubkeyErr && h(Status, { text: state.pubkeyErr, tone: 'error' }),
+            state?.pubkey && h('pre', {
+              style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: T.bg2, padding: 8, borderRadius: 4, margin: '6px 0' },
+            }, state.installCmd || ''),
+
+            // 阶段 3：所有者回传指纹
+            h('div', { style: { margin: '10px 0 6px', fontWeight: 600 } }, '第 2 步 · 请服务器所有者核实服务器身份并回传指纹'),
+            h('p', { style: { color: T.text2, marginTop: 0 } },
+              '所有者在服务器上执行下面命令，把完整输出通过独立可信渠道发回给你（不要直接复制上面的扫描值）：'),
+            h('pre', { style: { background: T.bg2, padding: 8, borderRadius: 4, margin: '4px 0 8px' } }, FINGERPRINT_CMD),
+            h('input', {
+              value: state?.answerFp ?? '', placeholder: '粘贴服务器所有者回传的 SHA256:... 值（不要复制扫描结果）',
+              'aria-label': '服务器所有者回传的指纹',
+              onChange: (e) => patch({ answerFp: e.target.value }), style: inputStyle,
+            }),
+            h('input', {
+              value: state?.answerType ?? '', placeholder: '公钥类型（如 ssh-ed25519，与扫描结果核对）',
+              'aria-label': '回传公钥类型',
+              onChange: (e) => patch({ answerType: e.target.value }), style: inputStyle,
+            }),
+            !canConfirm && answer && h(Status, {
+              text: '回传值与扫描值或公钥类型不一致，禁止确认信任（防中间人攻击）', tone: 'error',
+            }),
+
+            // 阶段 4：确认
+            h('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
+              h(Btn, { disabled: !canConfirm, onClick: onConfirm }, '确认信任并保存'),
+              h(Btn, { onClick: onClose }, '关闭'),
+            ),
+            h('p', { style: { color: T.text2, fontSize: 12, marginBottom: 0 } },
+              '确认只写入主机指纹，不会改动私钥路径或服务器其他配置；随后请点「测试连接」验证登录认证。'),
+          );
+        }
+
     // v0.6.0：额外路径发现与覆盖治理（只读扫描结果 → 人工确认 → 才写正式 extraPaths）。
     // 扫描结果绝不经由 UI 自动写入配置：预览与正式应用分离，治理动作只改状态/审计。
     function DiscoveryPanel({ server, onClose }) {
@@ -489,94 +578,6 @@ window.__ModuleLoader__.load({
         ),
       );
     }
-                  patch({ keyPath: realPath, pubkey: '', installCmd: '', pubkeyErr: '', manualKeyPath: false });
-                },
-              }),
-              h(Btn, {
-                disabled: !!state?.busy,
-                onClick: () => {
-                  // 精确定位本面板的 file input，避免多台服务器展开时选错
-                  let el = null;
-                  if (typeof document !== 'undefined') {
-                    const all = document.querySelectorAll('input[data-trust-file-input]');
-                    for (const input of all) {
-                      if (input.getAttribute('data-trust-file-input') === server.name) { el = input; break; }
-                    }
-                  }
-                  if (el) el.click();
-                },
-              }, '选择私钥文件'),
-              h('span', { style: { color: T.text2, fontSize: 12 } },
-                state?.keyPath ? `已选择：${state.keyPath}` : '尚未选择私钥文件'),
-              h(Btn, {
-                onClick: () => patch({ manualKeyPath: !state?.manualKeyPath }),
-              }, '手动输入路径'),
-            ),
-            // 只读路径显示（文件浏览器选择后的结果，不可直接编辑）
-            h('input', {
-              value: state?.keyPath ?? '',
-              placeholder: '通过「选择私钥文件」自动填入，无需自己输入',
-              'aria-label': '本机私钥路径',
-              readOnly: true,
-              style: { ...inputStyle, opacity: 0.85, cursor: 'default' },
-            }),
-            // 降级：浏览器环境或用户主动切换时允许手动输入
-            state?.manualKeyPath && h('input', {
-              value: state?.manualKeyPathValue ?? '',
-              placeholder: '手动输入本机私钥路径（仅在文件选择不可用时使用）',
-              'aria-label': '手动输入本机私钥路径',
-              onChange: (e) => patch({ manualKeyPathValue: e.target.value }),
-              style: inputStyle,
-            }),
-            state?.manualKeyPath && h(Btn, {
-              onClick: () => {
-                const v = (state?.manualKeyPathValue ?? '').trim();
-                if (!v) { patch({ pubkeyErr: '请填写私钥路径' }); return; }
-                patch({ keyPath: v, pubkey: '', installCmd: '', pubkeyErr: '' });
-              },
-            }, '使用此路径'),
-            h('p', { style: { color: T.text2, fontSize: 12, marginTop: 0 } },
-              '选择私钥文件后，插件只读取同名 .pub 公钥展示给你；私钥内容绝不读取、绝不上传、绝不出现在任何接口响应里。'),
-            h(Btn, { disabled: !!state?.busy, onClick: onLoadPubkey }, '读取本机公钥'),
-            !state?.keyPath && !state?.pubkey && !state?.manualKeyPath && h(Status, {
-              text: '请先点「选择私钥文件」用文件浏览器选择本机私钥，再点「读取本机公钥」；无需自己输入路径。', tone: 'warn',
-            }),
-            state?.pubkey && h('pre', {
-              style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: T.bg2, padding: 8, borderRadius: 4, margin: '6px 0' },
-            }, state.pubkey),
-            state?.pubkeyErr && h(Status, { text: state.pubkeyErr, tone: 'error' }),
-            state?.pubkey && h('pre', {
-              style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: T.bg2, padding: 8, borderRadius: 4, margin: '6px 0' },
-            }, state.installCmd || ''),
-
-            // 阶段 3：所有者回传指纹
-            h('div', { style: { margin: '10px 0 6px', fontWeight: 600 } }, '第 2 步 · 请服务器所有者核实服务器身份并回传指纹'),
-            h('p', { style: { color: T.text2, marginTop: 0 } },
-              '所有者在服务器上执行下面命令，把完整输出通过独立可信渠道发回给你（不要直接复制上面的扫描值）：'),
-            h('pre', { style: { background: T.bg2, padding: 8, borderRadius: 4, margin: '4px 0 8px' } }, FINGERPRINT_CMD),
-            h('input', {
-              value: state?.answerFp ?? '', placeholder: '粘贴服务器所有者回传的 SHA256:... 值（不要复制扫描结果）',
-              'aria-label': '服务器所有者回传的指纹',
-              onChange: (e) => patch({ answerFp: e.target.value }), style: inputStyle,
-            }),
-            h('input', {
-              value: state?.answerType ?? '', placeholder: '公钥类型（如 ssh-ed25519，与扫描结果核对）',
-              'aria-label': '回传公钥类型',
-              onChange: (e) => patch({ answerType: e.target.value }), style: inputStyle,
-            }),
-            !canConfirm && answer && h(Status, {
-              text: '回传值与扫描值或公钥类型不一致，禁止确认信任（防中间人攻击）', tone: 'error',
-            }),
-
-            // 阶段 4：确认
-            h('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
-              h(Btn, { disabled: !canConfirm, onClick: onConfirm }, '确认信任并保存'),
-              h(Btn, { onClick: onClose }, '关闭'),
-            ),
-            h('p', { style: { color: T.text2, fontSize: 12, marginBottom: 0 } },
-              '确认只写入主机指纹，不会改动私钥路径或服务器其他配置；随后请点「测试连接」验证登录认证。'),
-          );
-        }
 
         // v0.1.14 UI 宿主迁移：设置页导航图标（settings.section.icon 组件收 { size }）。
         // 壳层对未注册图标的栏目只渲染默认齿轮，这里给一个数据库轮廓图标。

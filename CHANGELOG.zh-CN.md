@@ -6,6 +6,17 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.6.3] — 2026-12-28
+
+**修复（设置界面）：修正 `DiscoveryPanel` 作用域，点击「额外路径发现与治理」可正常展开，不再导致设置页空白。**
+
+### 修复
+
+- **点击「额外路径发现与治理」设置页空白：** `client.js` 中 `function DiscoveryPanel({ server, onClose })` 被误插入 `TrustHostPanel` 的 `<input type="file" onChange>` 回调内，夹在 `if (!realPath) { ... return; }` 与第 492 行 `patch({ keyPath: realPath, ... })` 之间。点击治理按钮时 `OdooBackupPanel` 在 `apply(ctx)` 作用域渲染 `h(DiscoveryPanel, ...)`，抛出 `ReferenceError: DiscoveryPanel is not defined`，`settings.section` 插槽崩溃（`slot.crashed`、`abdicated: true`），整页空白。由于语法合法，`node --check` 无法检出。已将 218 行 `DiscoveryPanel` 代码块逐字节移出回调，置于 `TrustHostPanel` 闭合之后、`OdooNavIcon` 之前，与 `TrustHostPanel` / `OdooNavIcon` / `OdooBackupPanel` 同处 `apply(ctx)` 作用域，业务逻辑零改动。
+- **回归测试：** 新增 `test/client-discovery-scope.test.js`，覆盖作用域深度断言与真实 React 18 `renderToStaticMarkup` 渲染 `settings.section`、`DiscoveryPanel` 展开及 `TrustHostPanel`；修复前 RED（4 项失败，作用域深度 `disc=7 trust=4`），修复后 GREEN（4/4）。全量测试 1396 通过、0 失败、1 跳过。
+
+0.6.2 全部安全加固（任务归属凭证 `.dsh-task-owner`、封闭删除范围、tar SHA-256 与成员清单、stdin 完整性）保持不变。
+
 ## [0.6.2] — 2026-12-26
 
 **安全修复（fail-closed）：明文清理现在绑定可验证的任务身份与封闭删除范围。Linux 真实 Shell 攻击验收在 0.6.2 初版守卫中发现四类跨任务 / 任意目录删除缺陷，已全部修复并复验。本版本发布前未做任何生产部署。**
