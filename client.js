@@ -5,6 +5,8 @@ window.__ModuleLoader__.load({
     const h = React.createElement;
     const { useState, useCallback, useEffect, useRef, useSyncExternalStore } = React;
     const pkgName = '@local/dsh-odoo-backup';
+    // v0.6.4：编译期兜底版本（与 package.json 同步；挂载后会以 Host /version 返回的实际值为准）。
+    const PKG_VERSION = '0.6.4';
     // useSyncExternalStore 要求稳定引用：这两个常量必须定义在模块级，
     // 绝不能在 getSnapshot/subscribe 里现造新对象/新函数。
     const EMPTY_SNAPSHOT = Object.freeze({});
@@ -594,6 +596,22 @@ window.__ModuleLoader__.load({
 
         function OdooBackupPanel({ scope, locale, initialTab = 'servers' }) {
           const [tab, setTab] = useState(initialTab);
+          // v0.6.4：设置页显示「实际使用的版本」。初始值 = 编译期兜底（与 package.json 同步），
+          // 挂载后向 Host 路由 /odoo-backup/version 读取实际加载的 package.json 版本覆盖。
+          const [pluginVersion, setPluginVersion] = useState(PKG_VERSION);
+          useEffect(() => {
+            let alive = true;
+            (async () => {
+              try {
+                const r = await fetch('/odoo-backup/version');
+                const d = await r.json().catch(() => ({}));
+                if (alive && d?.ok && typeof d?.version === 'string' && d.version.trim()) {
+                  setPluginVersion(d.version.trim());
+                }
+              } catch { /* Host 路由不可用时保留编译期兜底版本 */ }
+            })();
+            return () => { alive = false; };
+          }, []);
           const [status, setStatus] = useState({});
           const [busy, setBusy] = useState({});
           const [saveErr, setSaveErr] = useState('');
@@ -1010,7 +1028,14 @@ window.__ModuleLoader__.load({
           });
 
           return h('div', { style: { padding: 16, fontFamily: 'inherit', color: T.text } },
-            h('h2', { style: { margin: '0 0 4px', fontSize: 18 } }, 'dsh-odoo-backup'),
+            h('div', { style: { display: 'flex', alignItems: 'baseline', gap: 8, margin: '0 0 4px' } },
+              h('h2', { style: { margin: 0, fontSize: 18 } }, 'dsh-odoo-backup'),
+              h('span', {
+                'data-testid': 'plugin-version',
+                'aria-label': '插件版本',
+                style: { fontSize: 12, color: T.text2, fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace' },
+              }, `v${pluginVersion}`),
+            ),
             h('p', { style: { margin: '0 0 16px', color: T.text2, fontSize: 13 } },
               '远程备份 Odoo 19 / 20（数据库 + filestore + addons + 依赖 + 配置）并安全恢复。'),
             !scopeReady && h(Status, { text: notReady, tone: 'error' }),

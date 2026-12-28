@@ -6,6 +6,18 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.6.4] — 2026-12-28
+
+**功能（设置界面）：插件设置页现在显示实际使用的版本号。**
+
+### 新增
+
+- **设置页标题显示版本徽标：** `OdooBackupPanel` 渲染 `dsh-odoo-backup v<版本>`（等宽字体、`data-testid="plugin-version"`、`aria-label="插件版本"`）。初始值为与 `package.json` 同步的编译期兜底 `PKG_VERSION`；挂载后请求 Host 路由 `GET /odoo-backup/version`，更新为实际加载的包版本。
+- **Host 新增 `/odoo-backup/version` 路由：** 只读、受同源校验保护；返回 `{ ok: true, version }`，版本来自已加载插件的 `package.json`（导出的 `PLUGIN_VERSION` 通过 `readFileSync(new URL('./package.json', import.meta.url))` 读取），因此显示的就是实际运行的版本，不会与发布版本漂移。
+- **回归测试：** `test/plugin-version.test.js` 覆盖 Host 路由、客户端版本徽标渲染，以及 `PKG_VERSION` 与 `package.json` 保持一致。
+
+0.6.2 全部安全加固与 0.6.3 `DiscoveryPanel` 作用域修复保持不变。
+
 ## [0.6.3] — 2026-12-28
 
 **修复（设置界面）：修正 `DiscoveryPanel` 作用域，点击「额外路径发现与治理」可正常展开，不再导致设置页空白。**

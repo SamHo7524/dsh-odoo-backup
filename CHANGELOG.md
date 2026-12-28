@@ -6,6 +6,18 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.6.4] — 2026-12-28
+
+**Feature (settings UI): the plugin settings page now displays the actual version in use.**
+
+### Added
+
+- **Version badge in settings page header:** `OdooBackupPanel` renders `dsh-odoo-backup v<version>` (monospace, `data-testid="plugin-version"`, `aria-label="插件版本"`). Initial value is the compile-time fallback `PKG_VERSION` kept in sync with `package.json`; on mount the page fetches the Host route `GET /odoo-backup/version` and updates to the version of the actually loaded package.
+- **Host `/odoo-backup/version` route:** read-only, same-origin guarded; returns `{ ok: true, version }` where `version` comes from the loaded plugin's `package.json` (exported `PLUGIN_VERSION` read via `readFileSync(new URL('./package.json', import.meta.url))`), so the displayed version is the one actually running and cannot drift from the release.
+- **Regression test:** `test/plugin-version.test.js` covers the Host route, the client version badge rendering, and `PKG_VERSION` staying in sync with `package.json`.
+
+All 0.6.2 security hardening and the 0.6.3 `DiscoveryPanel` scope fix are unchanged.
+
 ## [0.6.3] — 2026-12-28
 
 **Bug fix (settings UI): `DiscoveryPanel` scope repaired so the "额外路径发现与治理" panel expands without crashing the settings section.**

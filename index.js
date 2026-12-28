@@ -13,6 +13,7 @@ import { isHostname } from './lib/site-domain.js';
 import { createOdooBackupTool, createOdooRestoreTool } from './lib/tools.js';
 import { unwrapVolatile } from './lib/config-value.js';
 import { scanHostKey, pinHostKey } from './lib/knownhosts.js';
+import { readFileSync } from 'node:fs';
 import {
   normalizeFp, verifyFingerprint, confirmTrust, applyTrust,
   publicKeyPathOf, validatePublicKey, fingerprintCommand, authorizedKeysCommand,
@@ -20,6 +21,19 @@ import {
 
 export const name = 'odoo-backup';
 export const inject = ['tools'];
+
+/**
+ * v0.6.4：插件自身版本（设置页「实际使用的版本」的唯一事实源）。
+ * 从插件包内 package.json 读取，而不是在客户端硬编码——发布新版本时不会漂移。
+ */
+export const PLUGIN_VERSION = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+    return typeof pkg?.version === 'string' ? pkg.version : '';
+  } catch {
+    return '';
+  }
+})();
 // webServer/settings/credentials 在 apply 内用 ctx.inject([...]) 按需注入
 // （UI 路由需要全部三个；credentials 用于备份加密口令的官方存储）。
 
@@ -252,6 +266,7 @@ export function apply(ctx, config) {
           // Host 侧的官方凭证服务：备份加密口令只存 Credentials（v0.1.11）。
           credentials: webCtx.credentials,
           entryId: 'odoo-backup',
+          pluginVersion: PLUGIN_VERSION,
           readPublicKey: (p) => readFile(p, 'utf8'),
         }),
       }),
@@ -306,7 +321,7 @@ function isValidRestoreDomain(value) {
   return isHostname(v);
 }
 
-async function handleUiRequest({ req, res, config, service, tokenStore, neutralizeTokenStore, settings, entryId, readPublicKey, credentials }) {
+async function handleUiRequest({ req, res, config, service, tokenStore, neutralizeTokenStore, settings, entryId, readPublicKey, credentials, pluginVersion }) {
   const send = (status, body) => {
     res.statusCode = status;
     res.setHeader('content-type', 'application/json; charset=utf-8');
@@ -377,6 +392,12 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
   }
 
   try {
+    if (route === '/version') {
+      // v0.6.4：设置页显示「实际使用的版本」。值来自 Host 侧加载的插件 package.json，
+      // 只读、无副作用；客户端硬编码的兜底值仅用于 Host 路由不可用时的展示。
+      const version = typeof pluginVersion === 'string' && pluginVersion.trim() ? pluginVersion.trim() : '';
+      return send(200, { ok: true, version });
+    }
     if (route === '/passphrase-status') {
       // 只回状态，绝不回口令值（CRED-8）。
       if (!credentials || typeof credentials.describe !== 'function') {
