@@ -55,9 +55,19 @@ odoo_backup { "action": "listServers" }   # { ok: true, servers: [...] }
 | Diagnostics | Failures are never black-box: known modes (version/schema mismatch, DB already exists, disk full, SSH host-key vs auth, DB unreachable, timeout) render as raw error + 【诊断】 cause + 【建议】 next step; unknown errors pass through verbatim. The UI and both agent tools show the same text. |
 | Restore options | Target database name (auto-discovered from the server's `dbfilter` or set explicitly) and **restore target domain** — rewrites `ir_config_parameter` / `website` domains from the source site to the target (e.g. `www.toogel.cn` → `odoo.toogel.cn`) before the switch completes. |
 | Neutralize | After a restore (or on demand), `neutralize` puts the target site in a safe state for testing: it disables outgoing mail servers and cron jobs, keeps payment/test providers inert and rebrands the site. `odoo_backup`/UI expose status → precheck → apply, and the **Keep / Release neutralize** buttons let you complete the whole backup-restore loop without a shell. |
-| Agent tools | `odoo_backup` (`test` / `discover` / `backup` / `listServers` / `fingerprint` / `pin`) and `odoo_restore` (`precheck` / `restore` / `status`). Read-only status, real SSH executions, single-use confirm token. |
-| Settings UI | One dedicated page in DSH's native **Settings** (`settings.section`, id `odoo-backup`, with its own nav icon): Servers / Backup / Restore tabs, server CRUD, SSH fingerprint trust panel, connection test, passphrase credentials, local directory, real backup/restore progress bars, task cancel, server-level mutex, neutralize card. |
+| Agent tools | `odoo_backup` (`test` / `discover` / `backup` / `listServers` / `fingerprint` / `pin` / `scanDiscovery` / `listDiscovery` / `preflightDiscovery` / `governanceAction` / `applyDiscoveryAutoFill` / `prepareThreeChannels`) and `odoo_restore` (`precheck` / `restore` / `status`). Read-only status, real SSH executions, single-use confirm token. |
+| Settings UI | One dedicated page in DSH's native **Settings** (`settings.section`, id `odoo-backup`, with its own nav icon): Servers / Backup / Restore tabs, server CRUD, SSH fingerprint trust panel, connection test, passphrase credentials, local directory, real backup/restore progress bars, task cancel, server-level mutex, neutralize card. The page header shows the **running plugin version**. |
+| Discovery & coverage governance | A read-only scan collects external data sources (Docker mounts/volumes, custom addon references, Hermes/knowledge-base roots, OpenResty sites, configuration references) and classifies each candidate by **generic evidence** — no server name, host or business name is hard-coded. Scanning only writes local governance state; it never touches the official `extraPaths`. A plan is previewed and must be explicitly confirmed before it is written, and the write is read back and verified. |
+| Three backup channels (v0.7.x) | Every discovered candidate carries a channel derived from evidence: `extra_paths`, `sqlite_snapshots` (SQLite Online Backup API snapshots — an activity database is never copied raw) or `secrets_bundle` (sensitive configuration such as `.env`, encrypted with HKDF-SHA256 + AES-256-GCM, logical path bound as AAD, plaintext never written to disk). `MANIFEST` 2.3 registers the redacted artifact digests so a restore can verify them. |
 | Security | No SSH passwords; fail-closed host-key pinning; one-time 5-minute `confirmToken` bound to target + package; same-origin guard on UI routes; mandatory backup encryption (`DSHODOO1`, AES-256-GCM + scrypt). |
+
+### Cleanup safety (v0.6.2+)
+
+Deleting plaintext is treated as an irreversible operation, so it is bound to a verifiable task identity and a closed deletion scope:
+
+- Every task writes a random ownership token (`.dsh-task-owner`) after the archive is built; cleanup refuses to run unless the token matches, which distinguishes the current task from another otherwise identical valid task.
+- The work directory is never removed with `rm -rf`. The authenticated archive's SHA-256 and member list are checked against the directory content first, and only the verified members are deleted by exact name, closing with `rmdir`.
+- The remote cleanup script is validated by a real Linux Shell suite (37 scenarios, Ubuntu 24.04 / dash) covering normal cleanup, 26 guard cases and 7 attack cases, with 135 protected sentinels verified byte-identical afterwards.
 
 ---
 
@@ -116,6 +126,7 @@ Excluding `cache` and lock files brings `~/.hermes` down to ≈ 4.77 GiB — wit
 
 **Automatic remote restore of extra paths is disabled in v0.6.1 (fail-closed).** This supersedes the v0.6.0 opt-in behavior. Restore precheck only reports the extra paths contained in a package, for information; the public restore flow handles database / filestore / addons / conf only. In a standard installation, any request to restore extras (including the old `extrasRestore`/target-root fields) is refused, and the UI does not present automatic extras restore as an available action. Backing up configured extra paths is unchanged. Restoring an extra-path archive remains a **manual step**: extract to a scratch directory, verify integrity and digests, then review and merge yourself (a knowledge base is a living document and blind overwrites risk data loss):
 
+> **Superseded in v0.7.x by the controlled three-channel restore.** `lib/controlled-restore.js` provides a transactional restore for the three backup channels (`extra_paths`, `sqlite_snapshots`, `secrets_bundle`) with a role assertion (`role=restore`), an explicit non-root `targetRoot`, path-escape rejection, a preview → explicit confirmation step, a transaction journal and automatic rollback. It is deliberately **not** wired into the public `extrasRestore` request field, which stays refused; the operator drives it explicitly and it must still be validated by a real restore drill on an isolated host.
 ```bash
 # 1) Obtain the outer tar from the encrypted archive
 #    (the plugin's .tar.enc decrypts with the plugin passphrase into the outer tar)
@@ -201,4 +212,4 @@ The project is **not** a local git checkout during development; releases are pub
 - **Not executed / not authorized**: real R1 downtime switch on the production primary database, agent-driven browser click-through, production deployment. Production servers were read-only throughout development.
 - Host-side changes require a **full DSH restart**; the Client half only needs a hard refresh.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full history (0.1.0 → 0.6.0), including the root-cause chains behind the path, DB-name, addons-deploy, volatile-config, tool-output, discovery-governance and extra-path restore defects.
+See [CHANGELOG.md](./CHANGELOG.md) for the full history (0.1.0 → 0.7.1), including the root-cause chains behind the path, DB-name, addons-deploy, volatile-config, tool-output, discovery-governance and extra-path restore defects.

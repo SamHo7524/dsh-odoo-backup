@@ -33,7 +33,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates a
 - Full suite: 1426 pass, 0 fail, 2 skip.
 
 ## [0.7.0] — 2026-12-28
-## [0.7.0] — 2026-12-28
 
 **Feature (complete restore path): three backup channels — `extra_paths`, `sqlite_snapshots`, `secrets_bundle` — with controlled, transactional restore. Discovery now distinguishes "cannot be added to extraPaths" from "not covered", so a required dependency is no longer a dead end.**
 

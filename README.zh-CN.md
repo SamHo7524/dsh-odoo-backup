@@ -55,9 +55,19 @@ odoo_backup { "action": "listServers" }   # { ok: true, servers: [...] }
 | 失败诊断 | 永不黑盒：已知故障（版本/表结构不匹配、库已存在、磁盘满、SSH 指纹失败 vs 认证失败、数据库连不上、超时）统一渲染成「原始错误 + 【诊断】原因 + 【建议】下一步」；未命中规则的错误原样透出。界面与两个 Agent 工具看到的是同一段文字。 |
 | 恢复选项 | 目标数据库名（从服务器 `dbfilter` 自动识别，也可显式指定）与**恢复目标域名**：切换完成前把 `ir_config_parameter` / `website` 里的源站域名改写为目标域名（如 `www.toogel.cn` → `odoo.toogel.cn`）。 |
 | Neutralize | 恢复后（或按需）把目标站置于可安全测试的状态：停用出站邮件服务器与定时任务、支付/测试提供方失效、站点重命名。UI 与工具提供 status → precheck → apply，并提供 **Keep / Release（保持 / 解除）** 按钮 —— 备份恢复闭环可以在插件端一次走完，不必上服务器敲命令。 |
-| Agent 工具 | `odoo_backup`（`test` / `discover` / `backup` / `listServers` / `fingerprint` / `pin`）与 `odoo_restore`（`precheck` / `restore` / `status`）。状态查询只读、执行走真实 SSH、确认令牌一次性。 |
-| 设置界面 | DSH 原生**设置**页里的独立分区（`settings.section`，id `odoo-backup`，自带导航图标）：服务器 / 备份 / 恢复 三个 Tab，含服务器增删改、SSH 指纹信任面板、连接测试、口令凭据、本地目录、真实备份/恢复进度条、任务取消、服务器级互斥、neutralize 卡片。 |
+| Agent 工具 | `odoo_backup`（`test` / `discover` / `backup` / `listServers` / `fingerprint` / `pin` / `scanDiscovery` / `listDiscovery` / `preflightDiscovery` / `governanceAction` / `applyDiscoveryAutoFill` / `prepareThreeChannels`）与 `odoo_restore`（`precheck` / `restore` / `status`）。状态查询只读、执行走真实 SSH、确认令牌一次性。 |
+| 设置界面 | DSH 原生**设置**页里的独立分区（`settings.section`，id `odoo-backup`，自带导航图标）：服务器 / 备份 / 恢复 三个 Tab，含服务器增删改、SSH 指纹信任面板、连接测试、口令凭据、本地目录、真实备份/恢复进度条、任务取消、服务器级互斥、neutralize 卡片。页面标题旁显示**实际运行版本**。 |
+| 发现与覆盖治理 | 只读扫描收集外部数据源（Docker 挂载/卷、自建模块引用、Hermes/知识库根、OpenResty 站点、配置引用），按**通用证据**分类候选——不写死任何服务器名、主机名或业务名。扫描只写本机治理状态，绝不触碰正式 `extraPaths`；写入必须先预览并显式确认，写入后回读校验。 |
+| 三条备份通道（v0.7.x） | 每个候选按证据带上通道：`extra_paths`、`sqlite_snapshots`（SQLite Online Backup API 一致性快照，活动库绝不裸拷贝）、`secrets_bundle`（`.env` 等敏感配置，HKDF-SHA256 + AES-256-GCM 加密，逻辑路径绑定 AAD，明文不落盘）。`MANIFEST` 2.3 登记脱敏产物摘要，恢复时可校验。 |
 | 安全 | 不存 SSH 密码；主机指纹 fail-closed；一次性 5 分钟 `confirmToken`（绑定目标 + 包）；UI 路由同源守卫；备份强制加密（`DSHODOO1`，AES-256-GCM + scrypt）。 |
+
+### 清理安全（v0.6.2 起）
+
+删除明文是不可撤销操作，因此绑定可验证的任务身份与封闭删除范围：
+
+- 每个任务在打包完成后写入随机归属凭证（`.dsh-task-owner`），清理时必须核对一致，否则拒绝执行——这正是区分「本任务」与「另一个同样合法的任务」的关键。
+- 工作目录绝不用 `rm -rf` 删除：先核对已认证归档的 SHA-256 与成员清单，再只按精确文件名删除已验证成员，最后用 `rmdir` 收口。
+- 远端清理脚本由真实 Linux Shell 套件验证（37 场景，Ubuntu 24.04 / dash）：4 正常清理 + 26 守卫 + 7 攻击场景，事后 135 个受保护哨兵逐字节一致。
 
 ---
 
@@ -115,6 +125,8 @@ hermes  → /root/.hermes                    exclude: ./cache, ./*.lock
 **发现治理（v0.6.0，默认只读、需显式启用）。** 可对服务器执行只读扫描，识别候选数据源（Docker 挂载、addons、配置引用、软件根目录及明确标记的不支持/高风险路径），不会改动正式 `extraPaths`。通用相关性范围（依据自建模块 URL、服务单元/工作目录/环境文件、Odoo/PostgreSQL 容器与 OpenResty 站点名的证据关联）会把与当前 Odoo 部署无关的服务和配置标为 `excluded` 并写明原因；不按服务器主机名或业务目录名硬编码。PostgreSQL 物理数据目录与 SQLite 物理文件不作为普通额外路径处理：数据库由逻辑转储覆盖，活动 SQLite 库保持待处理，要求使用 SQLite Online Backup API 生成一致性快照（`sqlite_online_backup_required`，绝不裸拷贝未检查点的库文件）。可重建的安装/运行时目录仅保留为 `rebuildable` 证据，不整树备份。候选与覆盖分析合并为已覆盖、未覆盖、部分覆盖、重复、缺失、权限不足、无法判断或风险等状态，并保留发现来源与证据摘要。扫描结果只写入本地备份状态目录；扫描本身绝不写生产配置。人工确认后可执行 `governance`（添加/编辑/排除/移除）。`applyDiscoveryAutoFill` **默认只预览**；只有同时 `confirm: true` 且 `applyToServer: true` 才会写入服务器正式 `extraPaths`，随后重读配置验证持久化。无法证明已覆盖的必填或不确定路径保持阻断，不会被静默启用。
 
 **v0.6.1 已禁用远程额外路径自动恢复（fail-closed），取代 v0.6.0 的显式选项。** 恢复预检只作信息展示，列出包内包含的额外路径；公开恢复流程只处理数据库 / filestore / addons / conf。标准安装中，任何恢复额外路径的请求（包括旧的 `extrasRestore` 或目标根目录字段）都会被拒绝，界面也不再提供自动恢复入口。备份已配置的额外路径不受影响。额外路径仍须**手工还原**：先解到临时目录，核对压缩完整性、哈希与内容，再自行评估合并（知识库是活文档，盲目覆盖有丢数据的风险）：
+
+> **v0.7.x 起由受控三通道恢复取代。** `lib/controlled-restore.js` 提供三条备份通道（`extra_paths`、`sqlite_snapshots`、`secrets_bundle`）的事务化恢复：角色断言（`role=restore`）、显式非根 `targetRoot`、越界拒绝、预览 → 显式确认、事务 journal 与失败自动回滚。它**刻意没有**接进公开的 `extrasRestore` 请求字段（该字段仍一律拒绝）；由操作者显式驱动，且仍须在隔离主机上做真实恢复演练验证。
 
 ```bash
 # 1) 从加密包拿到外层 tar
@@ -201,4 +213,4 @@ scripts/            release-sync-check.mjs（发布一致性闸门）
 - **未执行 / 未授权**：生产主库真实 R1 停机切换、agent 浏览器内点击验证、生产部署。开发全程生产服务器只读。
 - Host 半侧改动需**完全重启 DSH**；Client 半侧硬刷新即可。
 
-完整 0.1.0 → 0.6.0 历史（含路径、库名、addons 部署、volatile 配置、工具输出契约、发现治理与额外路径恢复等缺陷的根因链）见 [CHANGELOG.md](./CHANGELOG.md)。
+完整 0.1.0 → 0.7.1 历史（含路径、库名、addons 部署、volatile 配置、工具输出契约、发现治理与额外路径恢复等缺陷的根因链）见 [CHANGELOG.md](./CHANGELOG.md)。
