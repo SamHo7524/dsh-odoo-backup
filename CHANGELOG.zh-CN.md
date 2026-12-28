@@ -6,6 +6,33 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.7.1] — 2026-12-28
+
+**修复（补齐三通道执行链）：v0.7.0 只交付了通道模型与预检接线，却没有产生通道产物的路径，`E_SECRETS_BUNDLE_REQUIRED` / `E_SQLITE_SNAPSHOT_REQUIRED` 指向了一个永远填不满的通道。v0.7.1 补上远端取回链、入口与随包分发。**
+
+### 新增
+
+- **`lib/three-channel-remote.js`** —— 远端执行链：
+  - `snapshotSqliteRemote`：远端用 Python 的 SQLite Online Backup API 生成一致性快照，再拉回本机暂存；**全程不裸拷贝活动 `.db` / `.db-wal` / `.db-shm`**。
+  - `fetchSecretsRemote`：敏感文件以 base64 回传到**内存**，并对路径集合与顺序双重核对；不一致则整体失败。
+  - `downloadRemoteFile`：基于 `buildScpArgs` 的 SCP 下载（`ssh.js` 未导出 `scpDownload`）。
+  - `prepareThreeChannels` 改走此链：快照远端生成后拉回本机暂存，敏感文件在内存中直接进 AEAD 加密，明文不落盘、用后清零。
+- **随包分发** —— `lib/backup.js` 把 MANIFEST 升到 `formatVersion 2.3`，登记脱敏的 `sqliteSnapshots` / `secretsBundle`；`service.backup` 透传已验证的三通道清单。旧 2.2 包仍可读。
+- **路径语义拆分** —— 新增 `validateRemoteLogicalPath`（仅 POSIX，拒绝盘符 / UNC / 反斜杠）与 `validateLocalPath`（本机平台语义）；`validateAbsPath` 保留为本地别名；新增 `packSecretBuffer`（内存明文直进 AEAD）。
+- **入口** —— 发现治理面板新增「生成三通道受控产物」按钮与产物清单（通道 / 路径 / 摘要）；`odoo_backup` 新增 `prepareThreeChannels` 动作，`/three-channel/prepare` 路由加 confirm 门禁；两者均要求显式 `confirm=true`。
+
+### 修复
+
+- **v0.7.0 死胡同**：两条阻断错误现在指向一条真正能填满的通道，而不是永远产不出的产物。
+- **跨平台路径校验**：远端逻辑路径与本地落地路径分开校验，Linux 远端路径与 Windows 本地路径不再共用一条规则。
+
+### 验证
+
+- `test/v071-three-channel-remote.test.js`（V071-1..10）：路径拆分、远端快照脚本方向、取回路径/顺序双重核对、摘要不一致、往返、注入 exec/scp、入口齐备、MANIFEST 2.3 与零硬编码主机/业务名。
+- 真实 Linux（Ubuntu 24.04 / Python 3.12.3）：生成的远端脚本真跑通过 —— WAL 活动库并发写入下产出 `integrity=ok`、801/801 行、权限 `600`；敏感文件取回返回预期 base64 与摘要。
+- 全量测试 1426 通过、0 失败、2 跳过。
+
+## [0.7.0] — 2026-12-28
 ## [0.7.0] — 2026-12-28
 
 **功能（完整恢复路径）：三条备份通道 —— `extra_paths`、`sqlite_snapshots`、`secrets_bundle` —— 并提供受控事务恢复。发现层现在能区分「不能进 extraPaths」与「未覆盖」，必需依赖不再是死结。**

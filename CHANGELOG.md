@@ -6,6 +6,33 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.7.1] — 2026-12-28
+
+**Fix (complete the three-channel execution chain): v0.7.0 shipped the channel model and preflight wiring but no way to actually produce the channel artifacts, so `E_SECRETS_BUNDLE_REQUIRED` / `E_SQLITE_SNAPSHOT_REQUIRED` pointed at a channel that could never be filled. v0.7.1 adds the remote retrieval chain, the entry points, and package distribution.**
+
+### Added
+
+- **`lib/three-channel-remote.js`** — the remote execution chain:
+  - `snapshotSqliteRemote`: the remote host runs Python's SQLite Online Backup API to produce a consistent snapshot, which is then pulled back to the local staging directory; the activity database (`.db` / `.db-wal` / `.db-shm`) is never copied raw.
+  - `fetchSecretsRemote`: sensitive files are returned base64-encoded **into memory only** and checked for path-set and order consistency; a mismatch fails the whole batch.
+  - `downloadRemoteFile`: SCP download built on `buildScpArgs` (`ssh.js` does not export `scpDownload`).
+  - `prepareThreeChannels` now walks this chain: snapshots are generated remotely and pulled back, sensitive files are encrypted in memory (plaintext never touches disk) and zeroed afterwards.
+- **Package distribution** — `lib/backup.js` raises MANIFEST to `formatVersion 2.3` and registers the redacted `sqliteSnapshots` / `secretsBundle` entries; `service.backup` passes the verified channel manifest through. Older 2.2 packages remain readable.
+- **Path semantics split** — `validateRemoteLogicalPath` (POSIX only, rejects drive letters / UNC / backslashes) and `validateLocalPath` (host-platform semantics) are now separate; `validateAbsPath` remains as the local alias, and `packSecretBuffer` encrypts an in-memory plaintext directly.
+- **Entry points** — the discovery governance panel gains a "生成三通道受控产物" button plus an artifact list (channel / path / digest); `odoo_backup` gains a `prepareThreeChannels` action and `/three-channel/prepare` gains a confirm gate. Both require explicit `confirm=true`.
+
+### Fixed
+
+- **v0.7.0 dead end:** the two blocking preflight errors now point at a channel that can actually be filled, instead of at artifacts that could never be produced.
+- **Cross-platform path validation:** remote logical paths and local landing paths are validated separately, so a Linux remote path and a Windows local path no longer share one rule.
+
+### Verification
+
+- `test/v071-three-channel-remote.test.js` (V071-1..10): path split, remote snapshot script direction, fetch path/order double-check, digest mismatch, round trip, injected exec/scp, entry points, MANIFEST 2.3 and zero hard-coded host or business names.
+- Real Linux (Ubuntu 24.04 / Python 3.12.3): the generated remote scripts actually run — a WAL database under concurrent writes produced `integrity=ok`, 801/801 rows, mode `600`; sensitive-file fetch returned the expected base64 and digest.
+- Full suite: 1426 pass, 0 fail, 2 skip.
+
+## [0.7.0] — 2026-12-28
 ## [0.7.0] — 2026-12-28
 
 **Feature (complete restore path): three backup channels — `extra_paths`, `sqlite_snapshots`, `secrets_bundle` — with controlled, transactional restore. Discovery now distinguishes "cannot be added to extraPaths" from "not covered", so a required dependency is no longer a dead end.**

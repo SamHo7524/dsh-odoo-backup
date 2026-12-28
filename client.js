@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const { useState, useCallback, useEffect, useRef, useSyncExternalStore } = React;
     const pkgName = '@local/dsh-odoo-backup';
     // v0.6.4：编译期兜底版本（与 package.json 同步；挂载后会以 Host /version 返回的实际值为准）。
-    const PKG_VERSION = '0.7.0';
+    const PKG_VERSION = '0.7.1';
     // useSyncExternalStore 要求稳定引用：这两个常量必须定义在模块级，
     // 绝不能在 getSnapshot/subscribe 里现造新对象/新函数。
     const EMPTY_SNAPSHOT = Object.freeze({});
@@ -414,6 +414,14 @@ window.__ModuleLoader__.load({
           (data?.summary?.complete === false ? '扫描不完整，未证明覆盖的项保持「无法判断」' : '扫描完整') +
           (p ? `。${typeof p === 'string' ? p : '可通过覆盖预检查看详情'}` : '');
       });
+      // v0.7.1：生成三通道受控产物（SQLite 一致性快照 + 敏感配置受控加密）。
+      // 会读取远端敏感文件与活动数据库，必须显式确认后才会执行。
+      const prepareChannels = () => run('生成三通道受控产物', async () => {
+        const data = await api('/three-channel/prepare', { confirm: true });
+        await load(true);
+        const sm = data?.summary ?? {};
+        return `已生成：SQLite 快照 ${sm.sqliteSnapshots ?? 0} 项、敏感配置受控加密 ${sm.secretsBundle ?? 0} 项；预检已按证据重算`;
+      });
       const governance = (action, payload, okText) => run(okText || `治理动作 ${action}`, async () => {
         await api('/discovery/governance', { action, payload, confirm: true, actor: 'human' });
         await load(true);
@@ -453,6 +461,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 } },
           h('div', { style: { fontSize: 13, fontWeight: 600, flex: 1 } }, `额外路径发现与覆盖治理 · ${server.name}`),
           h(Btn, { disabled: s.busy, onClick: scan }, s.busy ? '…' : (st ? '重新扫描' : '开始扫描（只读）')),
+          h(Btn, { disabled: s.busy, onClick: prepareChannels }, s.busy ? '…' : '生成三通道受控产物'),
           h(Btn, { onClick: () => load() }, '刷新'),
           h(Btn, { onClick: onClose }, '收起'),
         ),
@@ -475,6 +484,16 @@ window.__ModuleLoader__.load({
           s.data?.preflightReport && h('div', { style: { whiteSpace: 'pre-wrap', color: s.data?.preflight?.ok === false ? T.error : T.text2 } }, s.data.preflightReport),
           st.lastAttempt?.ok === false && h('div', { style: { color: T.warn } },
             `最近一次扫描失败/不完整：${st.lastAttempt.reason ?? st.lastAttempt.error ?? '未知原因'}（${st.lastAttempt.at ?? ''}）`),
+        ),
+        // v0.7.1：三通道受控产物清单（通道 / 路径 / 摘要）
+        h('div', { 'data-testid': 'three-channel-artifacts', style: { fontSize: 12, color: T.text2, lineHeight: 1.8, padding: 8, border: `1px solid ${T.border}`, borderRadius: 4, background: T.bg2, marginBottom: 8 } },
+          h('div', null, `三通道受控产物：SQLite 快照 ${s.data?.threeChannel?.sqliteSnapshots?.length ?? 0} 项 ｜ 敏感配置受控加密 ${s.data?.threeChannel?.secretsBundle?.length ?? 0} 项`),
+          (s.data?.threeChannel?.sqliteSnapshots ?? []).map((x, i) => h('div', { key: `sq-${i}` },
+            `［sqlite_snapshots］${x.path} ｜ sha256 ${String(x.sha256 ?? '').slice(0, 16)}… ｜ integrity ${x.integrityCheck ?? '—'}`)),
+          (s.data?.threeChannel?.secretsBundle ?? []).map((x, i) => h('div', { key: `sec-${i}` },
+            `［secrets_bundle］${x.path} ｜ sha256 ${String(x.sha256 ?? '').slice(0, 16)}… ｜ 已加密（仅登记摘要，不含内容）`)),
+          !(s.data?.threeChannel?.sqliteSnapshots?.length || s.data?.threeChannel?.secretsBundle?.length)
+            && h('div', { style: { color: T.text2 } }, '尚未生成三通道产物：点击「生成三通道受控产物」按证据补齐 SQLite 快照与敏感配置受控加密。'),
         ),
         st?.policy && h('div', { style: { fontSize: 12, color: T.text2, marginBottom: 8 } },
           `策略：自动填充 ${st.policy.autoFill === true ? '开' : '关'} ｜ 需人工确认：${st.policy.requireConfirm !== false ? '是' : '否'} ｜ 自动填充可选路径：${st.policy.autoFillOptional === true ? '是' : '否'} ｜ 允许高风险：${st.policy.allowHighRisk === true ? '是' : '否'} ｜ 对账周期：${st.policy.intervalHours ?? '—'} 小时（只报告）`),

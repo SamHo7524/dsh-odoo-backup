@@ -588,9 +588,14 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
     if (route === '/three-channel/prepare') {
       if (req.method !== 'POST') throw new Error('三通道产物准备只接受 POST');
       if (!body.server) throw new Error('缺少 server 参数');
+      // v0.7.1：会读取远端敏感文件与活动数据库，必须显式确认。
+      if (body.confirm !== true) {
+        throw new Error('生成三通道受控产物需要显式 confirm=true（会读取远端敏感文件与活动数据库）');
+      }
       return send(200, await service.prepareThreeChannels(body.server, {
         stagingDir: body.stagingDir ?? null,
         masterKey: body.masterKey ?? null,
+        confirm: true,
       }));
     }
     if (route === '/three-channel/restore-preview') {

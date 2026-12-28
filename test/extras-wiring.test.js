@@ -132,7 +132,8 @@ test('EW-5 backup.js 调用 packExtras，并把 dump 体积作为空间预算输
 test('EW-6 MANIFEST 里带 extras 数组（记录名称/文件/字节/哈希）', async () => {
   const src = await readFile(`${ROOT}lib/backup.js`, 'utf8');
   assert.match(src, /extras:\s*extrasResult\.extras|extras:\s*extras\b/, 'MANIFEST 必须记录 extras');
-  assert.match(src, /formatVersion:\s*'2\.2'/, '新增字段必须提升 manifest 版本，避免老包被误判同构');
+  // v0.7.1：新增三通道字段后 manifest 升至 2.3（新增字段必须提升版本，避免老包被误判同构）。
+  assert.match(src, /formatVersion:\s*'2\.3'/, '新增字段必须提升 manifest 版本，避免老包被误判同构');
 });
 
 test('EW-7 Config schema 为服务器提供 extraPaths 四项字段', async () => {

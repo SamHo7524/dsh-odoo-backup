@@ -57,7 +57,9 @@ test('odoo_backup: 工具元数据与参数 schema 完整', () => {
     // 这是契约扩展不是回归——旧断言在此同步。
     ['backup', 'discover', 'fingerprint', 'listServers', 'pin', 'scanExternalDeps', 'test',
       // v0.6.0：发现治理动作（只读扫描/状态 + 人工确认的本地治理）。
-      'scanDiscovery', 'listDiscovery', 'preflightDiscovery', 'governanceAction', 'applyDiscoveryAutoFill'].sort(),
+      'scanDiscovery', 'listDiscovery', 'preflightDiscovery', 'governanceAction', 'applyDiscoveryAutoFill',
+      // v0.7.1：三通道受控产物生成（需 confirm=true）。
+      'prepareThreeChannels'].sort(),
   );
   assert.ok(backupTool.parameters.properties.fingerprint,
     'pin 动作需要 fingerprint 参数来传递人工核对过的指纹');
