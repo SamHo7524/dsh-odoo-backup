@@ -6,6 +6,30 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.7.0] — 2026-12-28
+
+**Feature (complete restore path): three backup channels — `extra_paths`, `sqlite_snapshots`, `secrets_bundle` — with controlled, transactional restore. Discovery now distinguishes "cannot be added to extraPaths" from "not covered", so a required dependency is no longer a dead end.**
+
+### Added
+
+- **Channel model (`lib/discovery-model.js`):** every candidate carries a `channel` derived from generic evidence (`sqlite_db` → `sqlite_snapshots`; `sensitive_file` → `secrets_bundle`; otherwise `extra_paths`). No host or business name is hard-coded.
+- **Coverage by verified artifacts (`lib/discovery-governance.js`):** `analyzeCoverage` accepts verified `sqliteSnapshots` (integrity check `ok` + strict SHA-256) and `secretsBundle` (encrypted + strict SHA-256) and marks those candidates `covered_full` with evidence. A candidate whose artifact summary is malformed stays fail-closed.
+- **Actionable preflight errors (`lib/discovery-preflight.js`):** required `.env`-style files now raise `E_SECRETS_BUNDLE_REQUIRED` and required active SQLite databases raise `E_SQLITE_SNAPSHOT_REQUIRED` (instead of the misleading `E_REQUIRED_NOT_COVERED`); `requiredBlocking` stays `true`.
+- **`lib/sqlite-snapshot.js`:** SQLite Online Backup API snapshots with strict path validation, `PRAGMA integrity_check`, SHA-256 verification, `0600` permissions and automatic cleanup of partial artifacts. Verified on real Linux (Ubuntu 24.04 / Python 3.12): a WAL database under concurrent writes produced `integrity=ok`, 501/501 rows and mode `600`.
+- **`lib/secrets-bundle.js`:** controlled encrypted channel for sensitive configuration — HKDF-SHA256 key derivation, AES-256-GCM AEAD with the logical path bound as AAD (cross-path ciphertext swapping fails), permission bits preserved, manifests and logs contain no plaintext.
+- **`lib/controlled-restore.js`:** transactional three-channel restore — role assertion (`role=restore`), explicit non-root `targetRoot`, path-escape rejection, preview → explicit confirmation, transaction journal (unfinished or corrupt blocks) and automatic rollback on failure.
+- **Service wiring (`lib/service.js`, `index.js`):** the verified channel manifests are persisted per server and fed back into every preflight, so a completed backup turns the preflight green on evidence rather than by excluding candidates. New routes `/three-channel/prepare`, `/three-channel/restore-preview` and `/three-channel/restore-execute` expose the channel preparation and controlled restore.
+
+### Fixed
+
+- **SQLite snapshot direction:** the generated Python called `backup()` on the destination connection with a read-only source, which produced an empty snapshot or `attempt to write a readonly database`. The source connection now performs `backup(destination)`.
+- **Cross-platform path validation:** `validateAbsPath` accepted POSIX-only absolute paths, which broke the Windows-hosted local restore endpoint; POSIX, drive-letter and UNC absolute paths are now accepted while relative paths, roots, `..` traversal and control characters are still rejected.
+
+### Verification
+
+- `test/v070-three-channel.test.js` (TC-1..11): channel classification, actionable preflight codes, evidence-based green preflight, malformed-summary fail-closed, snapshot parser fail-closed, real WAL snapshot, encrypted-channel zero-plaintext and AAD binding, transactional restore, all safety gates, rollback, and zero hard-coded host/business names.
+- Full suite: 1415 pass, 0 fail, 2 skip.
+
 ## [0.6.5] — 2026-12-28
 
 **Fix (discovery governance UI): accurate statistics — `autoFillableCount` and `blockedCount` are now derived from the real auto-fill plan and preflight result. Governance rules are unchanged.**

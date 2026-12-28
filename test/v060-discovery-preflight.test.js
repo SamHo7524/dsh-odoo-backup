@@ -166,5 +166,5 @@ test('V06-PRE-9 SQLite 活动库不因存在路径而声称已覆盖；低置信
   ]);
   const r = evaluatePreflight({ scan: state, now: NOW, extraPaths: [] });
   assert.ok(r.coverage.candidates.find((c) => c.path === '/opt/app/query.db').coverage === 'uncovered');
-  assert.ok(r.errors.some((i) => i.code === 'E_REQUIRED_NOT_COVERED' && i.path === '/opt/app/query.db'));
+  assert.ok(r.errors.some((i) => i.code === 'E_SQLITE_SNAPSHOT_REQUIRED' && i.path === '/opt/app/query.db'));
 });

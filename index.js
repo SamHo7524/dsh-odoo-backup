@@ -584,6 +584,41 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
         actor: typeof body.actor === 'string' ? body.actor : 'human',
       }));
     }
+    // ---------------- v0.7.0 三通道（extra_paths / sqlite_snapshots / secrets_bundle） ----------------
+    if (route === '/three-channel/prepare') {
+      if (req.method !== 'POST') throw new Error('三通道产物准备只接受 POST');
+      if (!body.server) throw new Error('缺少 server 参数');
+      return send(200, await service.prepareThreeChannels(body.server, {
+        stagingDir: body.stagingDir ?? null,
+        masterKey: body.masterKey ?? null,
+      }));
+    }
+    if (route === '/three-channel/restore-preview') {
+      if (req.method !== 'POST') throw new Error('受控恢复预览只接受 POST');
+      if (!body.server) throw new Error('缺少 server 参数');
+      if (!body.targetRoot) throw new Error('缺少 targetRoot（必须显式提供非根绝对路径）');
+      return send(200, await service.previewControlledRestore(body.server, {
+        targetRoot: body.targetRoot,
+        extraFiles: Array.isArray(body.extraFiles) ? body.extraFiles : [],
+        sqliteSnapshots: Array.isArray(body.sqliteSnapshots) ? body.sqliteSnapshots : [],
+        secretsBundle: Array.isArray(body.secretsBundle) ? body.secretsBundle : [],
+      }));
+    }
+    if (route === '/three-channel/restore-execute') {
+      if (req.method !== 'POST') throw new Error('受控恢复执行只接受 POST');
+      if (!body.server) throw new Error('缺少 server 参数');
+      if (body.confirm !== true) throw new Error('受控恢复必须显式 confirm=true');
+      if (!body.targetRoot) throw new Error('缺少 targetRoot（必须显式提供非根绝对路径）');
+      if (!body.previewPlan) throw new Error('缺少 previewPlan（必须先预览再执行）');
+      if (!body.journalPath) throw new Error('缺少 journalPath');
+      return send(200, await service.executeControlledRestore(body.server, {
+        targetRoot: body.targetRoot,
+        confirmed: true,
+        previewPlan: body.previewPlan,
+        journalPath: body.journalPath,
+        masterKey: body.masterKey ?? null,
+      }));
+    }
     if (route === '/backup') {
       // 自愈通道：handler 每次请求都有 webCtx.credentials，补挂给 service
       // （防独立 inject 的时序问题；幂等，CRED-16/17）。

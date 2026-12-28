@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const { useState, useCallback, useEffect, useRef, useSyncExternalStore } = React;
     const pkgName = '@local/dsh-odoo-backup';
     // v0.6.4：编译期兜底版本（与 package.json 同步；挂载后会以 Host /version 返回的实际值为准）。
-    const PKG_VERSION = '0.6.5';
+    const PKG_VERSION = '0.7.0';
     // useSyncExternalStore 要求稳定引用：这两个常量必须定义在模块级，
     // 绝不能在 getSnapshot/subscribe 里现造新对象/新函数。
     const EMPTY_SNAPSHOT = Object.freeze({});

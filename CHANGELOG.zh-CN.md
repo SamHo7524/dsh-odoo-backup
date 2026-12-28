@@ -6,6 +6,30 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.7.0] — 2026-12-28
+
+**功能（完整恢复路径）：三条备份通道 —— `extra_paths`、`sqlite_snapshots`、`secrets_bundle` —— 并提供受控事务恢复。发现层现在能区分「不能进 extraPaths」与「未覆盖」，必需依赖不再是死结。**
+
+### 新增
+
+- **通道模型（`lib/discovery-model.js`）：** 每个候选携带按通用证据派生的 `channel`（`sqlite_db` → `sqlite_snapshots`；`sensitive_file` → `secrets_bundle`；其余 → `extra_paths`）。零主机名、业务名硬编码。
+- **按已验证产物判定覆盖（`lib/discovery-governance.js`）：** `analyzeCoverage` 接受已验证的 `sqliteSnapshots`（integrity check `ok` + 严格 SHA-256）与 `secretsBundle`（encrypted + 严格 SHA-256），把对应候选标为 `covered_full` 并附证据。摘要格式非法的候选保持 fail-closed。
+- **可执行的预检错误码（`lib/discovery-preflight.js`）：** 必需的 `.env` 类文件改为 `E_SECRETS_BUNDLE_REQUIRED`，必需的活动 SQLite 库改为 `E_SQLITE_SNAPSHOT_REQUIRED`（不再给会误导的 `E_REQUIRED_NOT_COVERED`）；`requiredBlocking` 保持 `true`。
+- **`lib/sqlite-snapshot.js`：** 基于 SQLite Online Backup API 的一致性快照，严格路径校验、`PRAGMA integrity_check`、SHA-256 校验、`0600` 权限、半成品自动清理。已在真实 Linux（Ubuntu 24.04 / Python 3.12）验证：WAL 活动库并发写入下产出 `integrity=ok`、501/501 行、权限 `600`。
+- **`lib/secrets-bundle.js`：** 敏感配置受控加密通道 —— HKDF-SHA256 独立派生、AES-256-GCM AEAD 并把逻辑路径绑定为 AAD（跨路径调包失败）、保留权限位、清单与日志零明文。
+- **`lib/controlled-restore.js`：** 三通道事务恢复 —— 角色断言（`role=restore`）、显式非根 `targetRoot`、越界拒绝、预览 → 显式确认、事务 journal（未完成/损坏即阻断）与失败自动回滚。
+- **服务层接线（`lib/service.js`、`index.js`）：** 已验证的通道清单按服务器持久化并回喂到每次预检，使「备份真正完成后预检转绿」建立在证据上，而不是靠排除候选。新增 `/three-channel/prepare`、`/three-channel/restore-preview`、`/three-channel/restore-execute` 三条路由。
+
+### 修复
+
+- **SQLite 快照方向错误：** 生成的 Python 在目标连接上调用 `backup()` 且源为只读连接，导致空快照或 `attempt to write a readonly database`。现由源连接执行 `backup(目标)`。
+- **跨平台路径校验：** `validateAbsPath` 只接受 POSIX 绝对路径，导致 Windows 宿主的本地恢复端不可用；现接受 POSIX、盘符与 UNC 绝对路径，仍拒绝相对路径、根目录、`..` 穿越与控制字符。
+
+### 验证
+
+- `test/v070-three-channel.test.js`（TC-1..11）：通道分类、可执行预检码、基于证据转绿、摘要非法 fail-closed、快照解析 fail-closed、真实 WAL 快照、加密通道零明文与 AAD 绑定、事务恢复、全部安全门禁、回滚，以及零硬编码主机/业务名。
+- 全量测试 1415 通过、0 失败、2 跳过。
+
 ## [0.6.5] — 2026-12-28
 
 **修复（发现治理界面统计）：`autoFillableCount` 与 `blockedCount` 现在来自真实自动填充规划与预检结果；治理规则完全不变。**
