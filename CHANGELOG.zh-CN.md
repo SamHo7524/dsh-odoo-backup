@@ -6,6 +6,17 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.6.5] — 2026-12-28
+
+**修复（发现治理界面统计）：`autoFillableCount` 与 `blockedCount` 现在来自真实自动填充规划与预检结果；治理规则完全不变。**
+
+### 修复
+
+- **`autoFillableCount`：** 此前 `client.js` 读 `summary?.autoFillableCount ?? '—'`，但 `summarizeState()` 从未计算该字段，界面恒显示「可写自动填充 — 项」。现在 `summarizeState()` 调用 `planAutoFill()`，取实际 `autoSelectedPaths.length`（当前策略下可执行数量；真正写入仍需二次预览确认）。该数量与「候选数量」「required 缺失数量」明确区分。
+- **`blockedCount`：** `getDiscovery` / `listDiscovery` 把 `preflight.summary.errors` 写入 `summary.blockedCount`，界面同时显示「阻断 N 项」。
+- **不降低安全门槛：** `requiredBlocking` 保持 `true`；`.env`（`sensitive_file`）与活动 SQLite 数据库（`sqlite_online_backup_required`）仍被自动填充拒绝并在预检中阻断备份。敏感配置专用备份通道与 SQLite 一致性快照另立治理任务。
+- **回归测试：** `test/discovery-summary.test.js`（SUM-1..5）验证统计来自真实规划且安全规则不变。全量测试 1405 通过、0 失败、1 跳过。
+
 ## [0.6.4] — 2026-12-28
 
 **功能（设置界面）：插件设置页现在显示实际使用的版本号。**

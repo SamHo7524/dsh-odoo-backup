@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const { useState, useCallback, useEffect, useRef, useSyncExternalStore } = React;
     const pkgName = '@local/dsh-odoo-backup';
     // v0.6.4：编译期兜底版本（与 package.json 同步；挂载后会以 Host /version 返回的实际值为准）。
-    const PKG_VERSION = '0.6.4';
+    const PKG_VERSION = '0.6.5';
     // useSyncExternalStore 要求稳定引用：这两个常量必须定义在模块级，
     // 绝不能在 getSnapshot/subscribe 里现造新对象/新函数。
     const EMPTY_SNAPSHOT = Object.freeze({});
@@ -470,7 +470,7 @@ window.__ModuleLoader__.load({
           summary?.coverage && h('div', null,
             Object.entries(summary.coverage).map(([k, v]) => `${COVERAGE_LABELS[k] ?? k} ${v}`).join(' ｜ ')),
           h('div', null,
-            `可写自动填充 ${summary?.autoFillableCount ?? '—'} 项 ｜ 预检：${s.data?.preflight?.ok === false ? '存在阻断项' : (s.data?.preflight?.blocked ? '阻断' : '未见阻断')}` +
+            `可写自动填充 ${summary?.autoFillableCount ?? '—'} 项 ｜ 阻断 ${summary?.blockedCount ?? s.data?.preflight?.summary?.errors ?? 0} 项 ｜ 预检：${s.data?.preflight?.ok === false ? '存在阻断项' : (s.data?.preflight?.blocked ? '阻断' : '未见阻断')}` +
             (st.lastCompleteScan ? ` ｜ 上次完整扫描：${st.lastCompleteScan.scannedAt ?? st.lastCompleteScan.at ?? '—'}` : '')),
           s.data?.preflightReport && h('div', { style: { whiteSpace: 'pre-wrap', color: s.data?.preflight?.ok === false ? T.error : T.text2 } }, s.data.preflightReport),
           st.lastAttempt?.ok === false && h('div', { style: { color: T.warn } },

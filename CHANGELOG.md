@@ -6,6 +6,17 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.6.5] — 2026-12-28
+
+**Fix (discovery governance UI): accurate statistics — `autoFillableCount` and `blockedCount` are now derived from the real auto-fill plan and preflight result. Governance rules are unchanged.**
+
+### Fixed
+
+- **`autoFillableCount`:** previously `client.js` read `summary?.autoFillableCount ?? '—'`, but `summarizeState()` never computed that field, so the panel always showed `可写自动填充 — 项`. It now calls `planAutoFill()` and uses the actual `autoSelectedPaths.length` (current policy, preview-only; actual apply still requires two-step confirmation). This count is distinct from candidate count and from required-dependency gaps.
+- **`blockedCount`:** `getDiscovery` / `listDiscovery` inject `preflight.summary.errors` into `summary.blockedCount`, and the panel displays `阻断 N 项` alongside the preflight status.
+- **No governance relaxation:** `requiredBlocking` stays `true`; `.env` (`sensitive_file`) and active SQLite databases (`sqlite_online_backup_required`) remain rejected by auto-fill and remain required-blocking in preflight. Two new governance tasks (sensitive config channel and SQLite Online Backup API snapshot) are tracked separately.
+- **Regression:** `test/discovery-summary.test.js` (SUM-1..5) verifies the counts come from the real plan and that safety rules are unchanged. Full suite: 1405 pass, 0 fail, 1 skip.
+
 ## [0.6.4] — 2026-12-28
 
 **Feature (settings UI): the plugin settings page now displays the actual version in use.**
