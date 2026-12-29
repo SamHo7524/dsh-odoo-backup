@@ -6,7 +6,7 @@ window.__ModuleLoader__.load({
     const { useState, useCallback, useEffect, useRef, useSyncExternalStore } = React;
     const pkgName = '@local/dsh-odoo-backup';
     // v0.6.4：编译期兜底版本（与 package.json 同步；挂载后会以 Host /version 返回的实际值为准）。
-    const PKG_VERSION = '0.7.1';
+    const PKG_VERSION = '0.7.2';
     // useSyncExternalStore 要求稳定引用：这两个常量必须定义在模块级，
     // 绝不能在 getSnapshot/subscribe 里现造新对象/新函数。
     const EMPTY_SNAPSHOT = Object.freeze({});
@@ -427,10 +427,20 @@ window.__ModuleLoader__.load({
         await load(true);
         return `${okText || action} 已应用（已重读治理状态确认）`;
       });
+      // v0.7.2：planAutoFill 的新增/移除在 plan.diff.added / plan.diff.removed，
+      // 顶层并没有 added/removed 字段——旧代码读错字段，界面上永远显示「新增 0 项」。
+      const planDiff = (res) => {
+        const p = res?.plan ?? res ?? {};
+        return {
+          added: Array.isArray(p?.diff?.added) ? p.diff.added : (Array.isArray(p?.added) ? p.added : []),
+          removed: Array.isArray(p?.diff?.removed) ? p.diff.removed : (Array.isArray(p?.removed) ? p.removed : []),
+        };
+      };
       const preview = () => run('生成自动填充预览', async () => {
         const plan = await api('/discovery/apply', { confirm: false, applyToServer: true });
         patch({ preview: plan, confirmingApply: false });
-        return `预览：将加入 ${plan?.plan?.added?.length ?? 0} 项、移除 ${plan?.plan?.removed?.length ?? 0} 项（尚未写入正式配置）`;
+        const d = planDiff(plan);
+        return `预览：将加入 ${d.added.length} 项、移除 ${d.removed.length} 项（尚未写入正式配置）`;
       });
       const applyPlan = () => run('应用自动填充', async () => {
         const res = await api('/discovery/apply', { confirm: true, applyToServer: true, actor: 'human' });
@@ -454,6 +464,7 @@ window.__ModuleLoader__.load({
         return true;
       });
       const selectStyle = { ...inputStyle, width: 150, marginBottom: 0, padding: '4px 6px' };
+      const previewDiff = s.preview ? planDiff(s.preview) : { added: [], removed: [] };
       return h('div', {
         'data-testid': 'discovery-panel',
         style: { marginTop: 10, padding: 12, border: `1px solid ${T.borderStrong}`, borderRadius: 6, background: T.bg1 },
@@ -531,9 +542,9 @@ window.__ModuleLoader__.load({
         ),
         s.preview && h('div', { style: { padding: 8, marginBottom: 8, border: `1px solid ${T.warn}`, borderRadius: 4, background: T.bg2, fontSize: 12 } },
           h('div', { style: { fontWeight: 600, marginBottom: 4 } }, '自动填充计划（预览，尚未写入配置）'),
-          h('div', null, `新增 ${s.preview?.plan?.added?.length ?? 0} 项 ｜ 移除 ${s.preview?.plan?.removed?.length ?? 0} 项 ｜ 保留 ${s.preview?.plan?.unchanged?.length ?? 0} 项 ｜ 待人工确认 ${s.preview?.plan?.pending?.length ?? 0} 项 ｜ 已覆盖 ${s.preview?.plan?.covered?.length ?? 0} 项`),
-          (s.preview?.plan?.added ?? []).map((x, i) => h('div', { key: `a-${i}`, style: { color: T.success } }, `+ ${x.name}  ${x.path}`)),
-          (s.preview?.plan?.removed ?? []).map((x, i) => h('div', { key: `r-${i}`, style: { color: T.error } }, `- ${x.name ?? ''}  ${x.path}`)),
+          h('div', null, `新增 ${previewDiff.added.length} 项 ｜ 移除 ${previewDiff.removed.length} 项 ｜ 保留 ${s.preview?.plan?.diff?.unchangedCount ?? 0} 项 ｜ 待人工确认 ${s.preview?.plan?.pending?.length ?? 0} 项 ｜ 已覆盖 ${s.preview?.plan?.covered?.length ?? 0} 项`),
+          previewDiff.added.map((x, i) => h('div', { key: `a-${i}`, style: { color: T.success } }, `+ ${x.name}  ${x.path}`)),
+          previewDiff.removed.map((x, i) => h('div', { key: `r-${i}`, style: { color: T.error } }, `- ${x.name ?? ''}  ${x.path}`)),
           (s.preview?.plan?.pending ?? []).slice(0, 20).map((x, i) => h('div', { key: `p-${i}`, style: { color: T.text2 } }, `· ${x.path}：${x.reason}`)),
           s.confirmingApply && h('div', { style: { marginTop: 6 } },
             h('div', { style: { color: T.warn, marginBottom: 4 } }, '确认后将修改该服务器正式 extraPaths（已有旧人工项保留；移除项需你明确确认）。'),
@@ -707,7 +718,43 @@ window.__ModuleLoader__.load({
           useEffect(() => { loadRestoreDomain(); }, [loadRestoreDomain]);
           // v0.1.11：备份加密口令（存官方 Credentials，不进插件配置）。
           // 状态只含 configured；口令值只在输入框里，保存成功后立即清空。
-          const [passState, setPassState] = useState({ loaded: false, configured: false, input: '', busy: false, err: '', ok: '' });
+            const [passState, setPassState] = useState({ loaded: false, configured: false, input: '', busy: false, err: '', ok: '' });
+            // v0.7.2：三通道敏感配置主密钥（DSH Credentials，不回显）。
+            const [masterKeyState, setMasterKeyState] = useState({ loaded: false, configured: false, input: '', busy: false, err: '', ok: '' });
+            useEffect(() => {
+              let alive = true;
+              fetch('/odoo-backup/secrets-master-key-status')
+                .then((r) => r.json().catch(() => ({})))
+                .then((d) => { if (alive) setMasterKeyState((s) => ({ ...s, loaded: true, configured: Boolean(d?.configured) })); })
+                .catch(() => { if (alive) setMasterKeyState((s) => ({ ...s, loaded: true })); });
+              return () => { alive = false; };
+            }, []);
+            const setMasterKey = useCallback(async () => {
+              const value = masterKeyState.input;
+              setMasterKeyState((s) => ({ ...s, busy: true, err: '', ok: '' }));
+              try {
+                const res = await fetch('/odoo-backup/set-secrets-master-key', {
+                  method: 'POST', headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ masterKey: value }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!(res.ok && data?.ok)) throw new Error(data?.error ?? `HTTP ${res.status}`);
+                setMasterKeyState((s) => ({ ...s, busy: false, configured: true, input: '', ok: '主密钥已保存到 DSH 凭证库。请离线妥善保管：丢失后已加密的敏感配置无法解密。' }));
+              } catch (e) {
+                setMasterKeyState((s) => ({ ...s, busy: false, err: `保存失败：${e?.message ?? String(e)}` }));
+              }
+            }, [masterKeyState.input]);
+            const unsetMasterKey = useCallback(async () => {
+              setMasterKeyState((s) => ({ ...s, busy: true, err: '', ok: '' }));
+              try {
+                const res = await fetch('/odoo-backup/unset-secrets-master-key', { method: 'POST' });
+                const data = await res.json().catch(() => ({}));
+                if (!(res.ok && data?.ok)) throw new Error(data?.error ?? `HTTP ${res.status}`);
+                setMasterKeyState((s) => ({ ...s, busy: false, configured: false, ok: '主密钥已从凭证库移除。' }));
+              } catch (e) {
+                setMasterKeyState((s) => ({ ...s, busy: false, err: `清除失败：${e?.message ?? String(e)}` }));
+              }
+            }, []);
           const loadPassStatus = useCallback(async (api) => {
             try {
               const { configured } = await api('/passphrase-status');
@@ -1424,6 +1471,34 @@ window.__ModuleLoader__.load({
                 passState.ok && h(Status, { text: passState.ok }),
                 h('p', { style: { color: T.warn, fontSize: 12, margin: '6px 0 0' } },
                   '⚠️ 请离线妥善保管口令（如密码管理器/纸质保险柜）：口令丢失后，历史加密备份将无法解密。'),
+              ),
+              // v0.7.2：三通道敏感配置主密钥（DSH Credentials，不回显）
+              h('div', { style: { padding: 12, marginBottom: 12, border: `1px solid ${T.border}`, borderRadius: 6, background: T.bg2 } },
+                h('div', { style: { fontSize: 13, fontWeight: 600, marginBottom: 6 } }, '敏感配置主密钥（secrets_bundle）'),
+                h('p', { style: { color: T.text2, fontSize: 12, margin: '0 0 8px' } },
+                  '用于加密 .env 等敏感配置（HKDF-SHA256 + AES-256-GCM）。同样只存 DSH 凭证库、不写入插件配置、界面不回显；它独立于备份口令。'),
+                h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                  h('input', {
+                    type: 'password',
+                    value: masterKeyState.input,
+                    placeholder: masterKeyState.configured ? '已配置（输入新主密钥可更新）' : '输入主密钥（至少 16 个字符）',
+                    'aria-label': '敏感配置主密钥',
+                    onChange: (e) => setMasterKeyState((s) => ({ ...s, input: e.target.value })),
+                    style: inputStyle,
+                  }),
+                  h(Btn, {
+                    disabled: masterKeyState.busy || !masterKeyState.input,
+                    onClick: setMasterKey,
+                  }, masterKeyState.busy ? '…' : (masterKeyState.configured ? '更新主密钥' : '保存主密钥')),
+                  masterKeyState.configured && h(Btn, {
+                    disabled: masterKeyState.busy,
+                    onClick: unsetMasterKey,
+                  }, '清除主密钥'),
+                ),
+                h('div', { style: { fontSize: 12, marginTop: 4, color: masterKeyState.configured ? T.text2 : T.warn } },
+                  `状态：${!masterKeyState.loaded ? '读取中…' : (masterKeyState.configured ? '已配置 ✓（三通道受控产物可用）' : '未配置 — 生成三通道受控产物会被拒绝（E_MASTER_KEY_REQUIRED）')}`),
+                masterKeyState.err && h(Status, { text: masterKeyState.err, tone: 'error' }),
+                masterKeyState.ok && h(Status, { text: masterKeyState.ok }),
               ),
               h('p', { style: { fontSize: 13, color: T.text2 } },
                 '选择服务器后开始备份。备份包将下载到插件设置页配置的本地目录。'),

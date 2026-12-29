@@ -6,6 +6,22 @@ All notable changes to `dsh-odoo19-backup` are documented here. Versions `0.1.0`
 
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Dates are in Asia/Shanghai (UTC+8).
 
+## [0.7.2] — 2026-12-29
+
+**Fix (three real issues found in the settings UI): auto-fill preview counts, sensitive-file leakage through directory-type extra paths, and the missing master-key entry that blocked the three-channel artifacts.**
+
+### Fixed
+
+- **Auto-fill preview always showed "0 added / 0 removed":** `client.js` read `plan.added` / `plan.removed`, but `planAutoFill()` returns those lists under `plan.diff.added` / `plan.diff.removed`. The preview now uses a single `planDiff()` helper for both the summary and the item list, so the six actionable paths are actually shown instead of an empty plan.
+- **Sensitive files leaking through directory-type `extraPaths`:** `.env` / private keys were correctly rejected as standalone candidates, but adding their parent directory (e.g. `/root/.hermes/profiles/cs-main`) caused `tar -C <dir> .` to pack every file inside, bypassing the `secrets_bundle` boundary. The remote extra-path pack script now **unconditionally** excludes `.env`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `shadow` and `passwd` at any depth, independent of caller-supplied `exclude` patterns. Shared basename rules are exported for JS-side use. Verified on real Linux (Ubuntu 24.04 / GNU tar 1.35) and Git Bash: nested `.env`, keys and certs are excluded while normal files and user exclusions remain intact.
+- **Master key for `secrets_bundle` had no entry point:** `prepareThreeChannels` could never run from the UI because it requires `masterKey` and no input existed. The master key is now stored in **DSH Credentials** under `ODOO_BACKUP_SECRETS_MASTER_KEY` (separate from the backup passphrase, never written into plugin config or echoed back), with `/secrets-master-key-status`, `/set-secrets-master-key`, `/unset-secrets-master-key` routes, a password-field card in the settings page, and automatic resolution in `service.prepareThreeChannels` (explicit tool parameter still takes precedence).
+
+### Verification
+
+- `test/v072-extras-sensitive-exclude.test.js` (V072-1..3) and `test/v072-ui-masterkey.test.js` (V072-UI1..3, V072-MK1..4) added; V072-UI3 extracts `planDiff` verbatim from `client.js` and runs it against real `planAutoFill` output.
+- Full suite: 1436 pass, 0 fail, 2 skip.
+
+## [0.7.1] — 2026-12-28
 ## [0.7.1] — 2026-12-28
 
 **Fix (complete the three-channel execution chain): v0.7.0 shipped the channel model and preflight wiring but no way to actually produce the channel artifacts, so `E_SECRETS_BUNDLE_REQUIRED` / `E_SQLITE_SNAPSHOT_REQUIRED` pointed at a channel that could never be filled. v0.7.1 adds the remote retrieval chain, the entry points, and package distribution.**

@@ -6,6 +6,22 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。日期均为 Asia/Shanghai（UTC+8）。
 
+## [0.7.2] — 2026-12-29
+
+**修复（设置页三项真实问题）：自动填充预览计数、目录型额外路径敏感文件泄露、三通道受控产物缺少主密钥入口。**
+
+### 修复
+
+- **自动填充预览永远显示「新增 0 项 / 移除 0 项」：** `client.js` 读 `plan.added` / `plan.removed`，而 `planAutoFill()` 返回的列表在 `plan.diff.added` / `plan.diff.removed`。现统一用 `planDiff()` 读取，预览摘要与明细都显示真实条目（6 项可执行路径不再被隐藏）。
+- **敏感文件通过目录型 `extraPaths` 绕过保护：** `.env` / 私钥作为独立候选会被正确拒绝，但把它们的**父目录**（如 `/root/.hermes/profiles/cs-main`）加入 `extraPaths` 后，`tar -C <dir> .` 会把目录内全部文件打包，敏感文件借此绕过 `secrets_bundle` 边界。远端打包脚本现**无条件**排除任意层级的 `.env`、`*.pem`、`*.key`、`id_rsa`、`id_ed25519`、`shadow`、`passwd`，不依赖调用方传参；同时在 JS 侧导出同名判定供复用。已在真实 Linux（Ubuntu 24.04 / GNU tar 1.35）与 Git Bash 验证：多层敏感文件被排除，正常文件与用户排除项仍生效。
+- **`secrets_bundle` 主密钥没有入口：** `prepareThreeChannels` 需要 `masterKey` 而界面无输入，导致三通道产物无法生成。现主密钥存于 **DSH Credentials**（引用名 `ODOO_BACKUP_SECRETS_MASTER_KEY`，独立于备份口令，不写入插件配置、界面不回显），新增 `/secrets-master-key-status`、`/set-secrets-master-key`、`/unset-secrets-master-key` 路由与设置页密码框，`service.prepareThreeChannels` 自动解析（工具显式传参优先）。
+
+### 验证
+
+- 新增 `test/v072-extras-sensitive-exclude.test.js`（V072-1..3）与 `test/v072-ui-masterkey.test.js`（V072-UI1..3、V072-MK1..4）；V072-UI3 从 `client.js` 原文提取 `planDiff` 并用真实 `planAutoFill` 输出执行。
+- 全量测试 1436 通过、0 失败、2 跳过。
+
+## [0.7.1] — 2026-12-28
 ## [0.7.1] — 2026-12-28
 
 **修复（补齐三通道执行链）：v0.7.0 只交付了通道模型与预检接线，却没有产生通道产物的路径，`E_SECRETS_BUNDLE_REQUIRED` / `E_SQLITE_SNAPSHOT_REQUIRED` 指向了一个永远填不满的通道。v0.7.1 补上远端取回链、入口与随包分发。**

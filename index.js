@@ -424,6 +424,31 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
       const info = credentials.describe ? await credentials.describe('ODOO_BACKUP_PASSPHRASE') : null;
       return send(200, { ok: true, configured: Boolean(info?.configured) });
     }
+    // ---------------- v0.7.2：三通道敏感配置主密钥（DSH Credentials，不回显） ----------------
+    if (route === '/secrets-master-key-status') {
+      if (!credentials || typeof credentials.describe !== 'function') {
+        throw new Error('凭证服务不可用（ctx.credentials 未注入）');
+      }
+      const info = await credentials.describe('ODOO_BACKUP_SECRETS_MASTER_KEY');
+      return send(200, { ok: true, configured: Boolean(info?.configured), source: info?.source ?? null });
+    }
+    if (route === '/set-secrets-master-key') {
+      if (!credentials || typeof credentials.set !== 'function') {
+        throw new Error('凭证服务不可用（ctx.credentials 未注入）');
+      }
+      const value = typeof body.masterKey === 'string' ? body.masterKey : '';
+      if (value.length < 16) throw new Error('主密钥至少 16 个字符（建议 32+ 随机字符）；如需移除请使用清除主密钥');
+      await credentials.set('ODOO_BACKUP_SECRETS_MASTER_KEY', value);
+      return send(200, { ok: true, configured: true });
+    }
+    if (route === '/unset-secrets-master-key') {
+      if (!credentials || typeof credentials.unset !== 'function') {
+        throw new Error('凭证服务不可用（ctx.credentials 未注入）');
+      }
+      await credentials.unset('ODOO_BACKUP_SECRETS_MASTER_KEY');
+      const info = credentials.describe ? await credentials.describe('ODOO_BACKUP_SECRETS_MASTER_KEY') : null;
+      return send(200, { ok: true, configured: Boolean(info?.configured) });
+    }
     if (route === '/save-servers') {
       // 保存服务器列表：走 Host 官方 settings 服务，前端无需猜 configForms namespace。
       // volatile 标记 + settings.update 组合保证写入真正落盘（profile patch）且
@@ -592,6 +617,8 @@ async function handleUiRequest({ req, res, config, service, tokenStore, neutrali
       if (body.confirm !== true) {
         throw new Error('生成三通道受控产物需要显式 confirm=true（会读取远端敏感文件与活动数据库）');
       }
+      // v0.7.2：主密钥从 DSH Credentials 解析（自愈挂载凭证服务）。
+      if (credentials) service.attachCredentials?.(credentials);
       return send(200, await service.prepareThreeChannels(body.server, {
         stagingDir: body.stagingDir ?? null,
         masterKey: body.masterKey ?? null,
